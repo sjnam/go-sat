@@ -18,7 +18,10 @@
 #   factor.gw   곱셈기 회로를 거꾸로 돌려 인수분해하기
 #   hamsat.gw   컷셋 절을 보태 가며 해밀턴 순환 찾기
 #
-# knuth/ 아래는 커누스의 원본 CWEB 프로그램이다. 옮길 때 곁에 두고 읽는다.
+# 커누스의 원본 CWEB 프로그램은 저장소에 두지 않는다. 원본이 고쳐질 때마다
+# 사본을 따라 고쳐야 하기 때문이다. 옮길 때는 커누스의 홈페이지
+# https://www-cs-faculty.stanford.edu/~knuth/programs.html 에 있는 것을
+# 곁에 두고 읽는다.
 # testdata/ 아래는 커누스의 SATexamples.tgz에서 고른 작은 문제들이다.
 #
 # 한글 .gw는 kotexgweb을 쓰므로 luatex으로만 조판된다.

@@ -182,8 +182,9 @@ original directly.
 | of those, "fewer than 50,000" used later | 58,546 ✘ |
 | that certificate "was found in 272 megamems" | 33,738 + 572,888,429 mems |
 
-This is **not** a port artifact. Knuth's `sat13.w` was compiled from the copy
-in [`knuth/`](../../knuth) with `ctangle` and run on his own
+This is **not** a port artifact. Knuth's
+[`sat13.w`](https://www-cs-faculty.stanford.edu/~knuth/programs/sat13.w)
+was compiled with `ctangle` and run on his own
 `fsnark-99.sat` and `waerden-3-10-97.sat`; it prints
 
 ```text

@@ -120,8 +120,8 @@ and run something like `SATEXAMPLES=<that directory> go test ./...`.
 - `sat.gw` (literals and the face of the solver), `io.gw` (Knuth's format and
   DIMACS), `cdcl.gw` (the heart of SAT13, with assumptions and incremental
   solving), `simplify.gw` (SAT12 preprocessing and restoration) — the four webs
-  this package is made of
-- `knuth/` — Knuth's original CWEB programs
+  this package is made of; Knuth's own CWEB originals are not copied here, so
+  read them on his [programs page](https://www-cs-faculty.stanford.edu/~knuth/programs.html)
 - `testdata/` — six small problems picked from SATexamples, each in both formats
 - `taocp-7.2.2.2-exercises/` — careful readings, made with this package, of the
   §7.2.2.2 exercises that Knuth's news page asks readers to verify. There is an
