@@ -1,6 +1,6 @@
 github.com/sjnam/bdd v0.1.1 h1:wYUCiE968RqSbPyCTPZ0URndeWu6sm2NB20Ee0Peh/Y=
 github.com/sjnam/bdd v0.1.1/go.mod h1:yxsIgiX7aUfjWaEb9jGQjvPHZ0NiVGOuETaR44KBrJM=
-github.com/sjnam/dancing-cells v0.1.1 h1:kdPtJgtMM7TGYTm23k0EweQ8x4k9YI6p2eXOM9S+gSM=
-github.com/sjnam/dancing-cells v0.1.1/go.mod h1:qgoikZGivQb5pOb9qgNo5W2nWGKc2Xxdh6W85VcVQL0=
+github.com/sjnam/go-dcells v0.1.2 h1:g/EZ5naBiR3RN6wMziGxbWcDus9t4q3VxLJG0Xem16w=
+github.com/sjnam/go-dcells v0.1.2/go.mod h1:Ee869P4QS6lgPL1qsMIJx/SecaEgQMGqdbAZ1HpV8qc=
 github.com/sjnam/go-sgb v0.1.1 h1:VDJfe4VrttkcAd+mpL6g6E2oTHL9zEfgHQToHPmKUzk=
 github.com/sjnam/go-sgb v0.1.1/go.mod h1:L4M5wPIlb1PcuVRkbPPXiT7MlkBEvRPvpEjk3e6Fmz8=

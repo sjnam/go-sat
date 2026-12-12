@@ -15,7 +15,7 @@ by a route that does not use it, wherever such a route exists, so each reading
 is also a test of the package.
 
 The companion collection for §7.2.2.1 lives in the
-[dancing-cells](https://github.com/sjnam/dancing-cells) repository, and these
+[go-dcells](https://github.com/sjnam/go-dcells) repository, and these
 readings follow its layout.
 
 ## The readings

@@ -44,7 +44,7 @@ list coloring to `K_N □ K_N`. Part (d) reduces `K_N □ K_N` list coloring to 
 Every problem in the chain is an exact cover problem when it is small, so the
 program counts solutions by exact cover wherever the sizes allow, and compares
 counts, not just yes or no. The exact covers are solved with
-[`dancing-cells`](https://github.com/sjnam/dancing-cells), the package behind
+[`go-dcells`](https://github.com/sjnam/go-dcells), the package behind
 the companion readings of §7.2.2.1, so these counts check it as well: its XCC
 engine where one cover or every cover is wanted, and its ZDD engine where only
 the number is, since a grid for six variables can have close to a million

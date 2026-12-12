@@ -65,7 +65,7 @@ with headers.
 {\tt sat} package is asked to solve the result.
 \smallskip
 \noindent Wherever the objects are small, the program counts solutions by
-brute force, with the dancing-cells exact cover solver; where they are not, the package
+brute force, with the go-dcells exact cover solver; where they are not, the package
 answers, and its answers are decoded back to the original problem and checked
 there. Constructions that the answers describe in the forward direction are
 also carried out in that direction, without a solver.
@@ -86,8 +86,8 @@ import (
 	"strconv"
 	"strings"
 
-	cells "github.com/sjnam/dancing-cells"
-	zdd "github.com/sjnam/dancing-cells/zdd"
+	cells "github.com/sjnam/go-dcells"
+	zdd "github.com/sjnam/go-dcells/zdd"
 	"github.com/sjnam/sat"
 )
 
@@ -259,7 +259,7 @@ Small instances of every problem in this chain are exact cover problems:
 a list coloring chooses one color per cell, and a partial latin square one
 triple $(i,j,k)$ per nonblank cell, with each row--color and column--color pair
 used at most once, or exactly once. They are solved with
-\.{github.com/sjnam/dancing-cells}, Knuth's dancing cells, the package behind
+\.{github.com/sjnam/go-dcells}, Knuth's dancing cells, the package behind
 the companion readings of Section 7.2.2.1; so these checks test that package
 too. Two of its engines serve. The XCC engine finds covers one at a time,
 which is what a search for one cover, or a look at every cover, wants. The ZDD
