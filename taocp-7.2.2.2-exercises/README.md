@@ -67,17 +67,18 @@ figures on page 255 that do not reproduce, it stays.
   variables, against the `sat` package: 5,166 calls with assumptions confirm
   that the autarkies found are the largest, and the autarky principle holds on
   every one of 50 planted problems.
-- **[212](212).** The chain from 3SAT to a partial latin square works, and
-  the `sat` package runs it end to end: a problem on three variables becomes a
+- **[212](212).** The chain from 3SAT to a partial latin square works, and the
+  `sat` package runs it end to end: a problem on three variables becomes a
   square with 12,288 rows, and the package's solution decodes back to a
   solution of the clauses. Two places needed repair. In answer 212(d) the rule
   for *rᵢₖ* = *cᵢₖ* = 1 must read *k* = *K*′, not *k* = (*I*, *J*, *K*′); as
   printed, the cell (*h*, *J*) of every header has no possible symbol, so no
-  instance has a solution. And part (a) holds only if *r* and *c* say which
-  symbols must occur, not merely which may. Answer 211 is right, but its names
-  *jk* assume that each variable lies in four different clauses, and on inputs
-  where it does not, a cycle *σ* that steps inside a clause can break the
-  reduction; a sixteen-clause example shows it.
+  instance has a solution. And part (a) holds only if *rᵢₖ* = 1 means that *k*
+  must occur in row *i*, not merely that it may, and likewise *cⱼₖ* = 1 for
+  column *j*; changing one clause of the statement says so. Answer 211 is
+  right, but its names *jk* assume that each variable lies in four different
+  clauses, and on inputs where it does not, a cycle *σ* that steps inside a
+  clause can break the reduction; a sixteen-clause example shows it.
 - **[282](282).** The hand-built certificate verifies clause by clause —
   147*q* − 102 of them, none longer than four — and so do the three remarks
   the answer makes in passing. Checking Algorithm C's own certificate (Theorem

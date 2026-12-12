@@ -8,9 +8,9 @@ and its answer very carefully, then report back.
 
 | Item | Finding |
 | --- | --- |
-| Exercise 212(a) (statement) | **Needs one more condition.** As worded, *r* and *c* only allow symbols; the tensor requires them. |
+| Exercise 212(a) (statement) | **Needs one more condition.** As worded, *Xᵢⱼ* = *k* is allowed only when *rᵢₖ* = *cⱼₖ* = 1, but nothing says that *k* must occur in row *i* when *rᵢₖ* = 1; the tensor's `x_i*k = r_ik` does. With *n* = 1, *r* = *c* = (1), *p* = (0), the blank array is a solution and there is no tensor. Changing the last clause to "each *k* must occur exactly *rᵢₖ* times in row *i* and *cⱼₖ* times in column *j*" repairs it (section 5). |
 | Exercise 212(b)–(d) (statement) | No error. |
-| Answer 212(a) | Right, once *r* and *c* say which symbols must occur. |
+| Answer 212(a) | Right, once the statement says which values *k* must occur in each row and column. |
 | Answer 212(b) | Confirmed. The smallest such examples have *n* = 2. |
 | Answer 212(c) | Confirmed. |
 | Answer 212(d) | **Wrong as printed:** in the rule for *rᵢₖ* = *cᵢₖ* = 1, "*k* = (*I*, *J*, *K*′)" must be "*k* = *K*′". As printed, no instance has a solution. With that change, solutions correspond one to one with colorings. |
@@ -142,12 +142,13 @@ that output is built.
 
 ## 5. Answer 212(a): the tensor
 
-"Let *xᵢⱼₖ* = 1 if and only if *Xᵢⱼ* = *k*." Then `x_ij* = p_ij` says a cell is
-filled exactly when *pᵢⱼ* = 1, and `x_i*k ≤ r_ik`, `x_*jk ≤ c_jk` say the
-symbols are allowed and not repeated. The tensor asks for equality, which also
-says that row *i* contains every *k* with *rᵢₖ* = 1. The array problem as
-worded does not ask for that. With *n* = 1, *r* = *c* = (1), and *p* = (0), the
-blank array is a solution, while the tensor has none.
+"Let *xᵢⱼₖ* = 1 if and only if *Xᵢⱼ* = *k*." Then `x_ij* = p_ij` says a cell
+is filled exactly when *pᵢⱼ* = 1, and `x_i*k ≤ r_ik`, `x_*jk ≤ c_jk` say that
+every value *k* in the array is allowed in its row and column and not repeated
+there. The tensor asks for equality, which also says that row *i* contains
+every *k* with *rᵢₖ* = 1. The array problem as worded does not ask for that.
+With *n* = 1, *r* = *c* = (1), and *p* = (0), the blank array is a solution,
+while the tensor has none.
 
 | Check, over all 2^(3*n*²) instances | *n* = 1 | *n* = 2 |
 | --- | --- | --- |
@@ -157,10 +158,19 @@ blank array is a solution, while the tensor has none.
 
 Part (b) needs the tensor reading too: under the array reading, the same
 one-cell example is solvable although `r_1* ≠ p_1*`. So the exercise means
-that *r* and *c* list the symbols that must occur, as the exact cover in the
-answer's note also does, with its items `Rik` and `Cjk` primary. A phrase such
-as "row *i* contains *k* if and only if *rᵢₖ* = 1, and column *j* contains *k*
-if and only if *cⱼₖ* = 1" would make the statement and part (a) agree.
+that *k* must occur in row *i* when *rᵢₖ* = 1, and in column *j* when *cⱼₖ* =
+1, as the exact cover in the answer's note also does, with its items `Rik` and
+`Cjk` primary.
+
+**A wording that works.** It is enough to change the last clause of the
+statement, "the nonblank entries must be distinct in each row and column", to
+
+> each *k* must occur exactly *rᵢₖ* times in row *i* and *cⱼₖ* times in
+> column *j*.
+
+Since *r* and *c* are binary, the nonblank entries are then distinct in each
+row and column, and "*xᵢⱼₖ* = 1 if and only if *Xᵢⱼ* = *k*" matches the arrays
+with the tensors one to one.
 
 ## 6. Answer 212(b): the small example
 

@@ -1162,19 +1162,27 @@ claim(badOut == 0, "%d random problems allowing (x v x' v l), with cycles "+
 @* The tensor: answer 212(a).
 The answer is one line: ``Let $x_{ijk}=1$ if and only if $X_{ij}=k$.'' Under
 that correspondence $x_{ij*}=p_{ij}$ says that a cell is filled exactly when
-$p_{ij}=1$, and $x_{i*k}\le r_{ik}$, $x_{*jk}\le c_{jk}$ say that the symbols
-are allowed and not repeated. But the tensor asks for equality,
+$p_{ij}=1$, and $x_{i*k}\le r_{ik}$, $x_{*jk}\le c_{jk}$ say that every
+value $k$ in the array is allowed in its row and column and not repeated
+there. But the tensor asks for equality,
 $x_{i*k}=r_{ik}$ and $x_{*jk}=c_{jk}$, which also says that row $i$ contains
 {\it every\/} $k$ with $r_{ik}=1$, and column $j$ every $k$ with $c_{jk}=1$.
 The array problem, as the exercise words it, does not demand that. With $n=1$,
 $r=c=(1)$, and $p=(0)$ the blank array solves it, while the tensor must have
 $x_{11*}=0$ and $x_{1*1}=1$.
 
-So the two problems agree only if $r$ and $c$ are read as saying which symbols
-{\it must\/} occur. That is the reading part (b) needs, because under the
-other one the condition $r_{i*}=p_{i*}$ is not necessary, as the same example
-shows. It is also the reading of the exact cover in the answer's note, whose
-items $Rik$ and $Cjk$ are primary.
+So the two problems agree only if $r_{ik}=1$ means that $k$ {\it must\/} occur
+in row $i$, not merely that it may, and $c_{jk}=1$ the same for column $j$.
+That is the reading part (b) needs, because under the other one the condition
+$r_{i*}=p_{i*}$ is not necessary, as the same example shows. It is also the
+reading of the exact cover in the answer's note, whose items $Rik$ and $Cjk$
+are primary.
+
+It is enough to change the last clause of the exercise's statement, ``the
+nonblank entries must be distinct in each row and column,'' to ``each $k$ must
+occur exactly $r_{ik}$ times in row $i$ and $c_{jk}$ times in column~$j$.''
+Since $r$ and $c$ are binary, the entries are then distinct as before, and the
+answer's one line matches the arrays with the tensors one to one.
 
 A partial latin square is kept sparse: the list of cells with $p_{ij}=1$, and
 for each index the sorted lists of $k$ with $r_{ik}=1$ and with $c_{ik}=1$.
