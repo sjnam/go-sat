@@ -1,4 +1,4 @@
-\input kotexgweb
+\datethis
 
 @s testing.T int
 @s Params int
@@ -9,50 +9,63 @@
 
 \def\title{SAT}
 
-@* 들어가며.
-커누스는 {\sl The Art of Computer Programming\/} 7.2.2.2절 ``만족 가능성''을
-준비하면서 SAT 솔버를 한 벌 짰다. 번호가 \.{SAT0}에서 \.{SAT13}까지 붙은 그
-프로그램들을 그는 ``제 공부를 위해'' 모은다고 했다. 모두 같은 입력을 받아 같은
-형식으로 답하게 해 놓고, 여러 방법이 실제로 어떻게 도는지 나란히 재어 보려는
-것이다. 논문을 대체로 나온 차례대로 읽으며 한 판씩 새로 썼기에, 번호를 따라
-읽으면 SAT 풀이의 반세기가 지나간다. 1960년대식 되추적(\.{SAT0})이 있고,
-감시 리터럴(\.{SAT0W}, \.{SAT10})과 미리보기(\.{SAT11})가 있고, 마지막에
-충돌에서 배우는 절(\.{SAT13})이 온다.
+@* Introduction.
+While preparing Section 7.2.2.2 of {\sl The Art of Computer Programming},
+``Satisfiability,'' Knuth wrote a whole family of SAT solvers, numbered from
+\.{SAT0} to \.{SAT13}. He was putting them together, he says, for his own
+education. They all read the same input and answer in the same format, because
+he wanted to run experiments and learn how the different approaches work in
+practice. And since he wrote each new version as he read the literature, in
+more or less historical order, anyone who follows the numbers will walk through
+half a century of SAT solving: First comes backtracking in the style of the
+1960s (\.{SAT0}); then there are watched literals (\.{SAT0W}, \.{SAT10}) and
+lookahead (\.{SAT11}); and at the end come clauses that are learned from
+conflicts (\.{SAT13}).
 @^Knuth, Donald Ervin@>
 
-그는 \.{SAT13}에 ``행운의 번호''라는 말을 붙이며 이것이 대부분의 문제에서 가장
-빠르기를 바랐고, 그 바람은 이루어졌다. 책의 알고리즘~7.2.2.2C가 된 이 프로그램은
-E\'en과 S\"orensson의 MiniSat, Biere의 PicoSat을 본보기로 삼은 CDCL(conflict driven
-clause learning) 솔버다. 최신 솔버의 온갖 장식까지 갖추지는 않았지만 CDCL의
-큰 줄기는 모두 들어 있다.
+\.{SAT13}, he remarked, has a lucky number, and he hoped that it would be the
+fastest of all on a majority of his example problems. The hope came true. This
+program, which became Algorithm 7.2.2.2C in the book, is a CDCL (conflict driven
+clause learning) solver, modeled on E\'en and S\"orensson's MiniSat and on
+Biere's PicoSAT. It doesn't have all the latest bells and whistles, but the main
+ideas of CDCL are all there.
 @^SAT13@>
 
-@ 문제는 커누스의 프로그램이 하나같이 {\it 명령\/}이라는 데 있다. 절을 표준
-입력으로 받아 답을 표준 출력에 찍고 끝난다. 상태는 모두 전역 변수에 있고, 알맹이는
-거대한 |main| 하나에 |goto|로 엮여 있다. 다른 프로그램이 제 문제를 절로 옮겨
-풀려면 글자로 적어 파이프에 흘려 넣는 수밖에 없다.
+@ The trouble is that every one of Knuth's programs is a {\it command}. It takes
+clauses from standard input, prints an answer on standard output, and quits. All
+of its state lives in global variables, and its heart is one gigantic |main|,
+laced together with |goto|. Another program that wants to have a problem solved
+has no choice but to write the clauses out as text and pour them into a pipe.
 
-나는 SAT 솔버를 {\it 패키지\/}로 갖고 싶다. 조합 문제든 회로 검증이든, 절을
-짓는 쪽이 \GO/ 값으로 절을 넘기고 \GO/ 값으로 답을 받는 패키지 말이다. 그래서
-2026년 9월에 \.{SAT13}을 \GO/로 옮기기 시작했다.
+I want a SAT solver that is a {\it package}. Whether the problem is
+combinatorial or comes from the verification of a circuit, whoever makes the
+clauses should be able to hand them over as \GO/ values, and get the answer back
+as \GO/ values. So in September 2026 I began to port \.{SAT13} to \GO/.
 
-원칙은 하나다. {\it mem 수가 원본과 똑같이 나오게 옮긴다.} 커누스의 프로그램은
-64비트 낱말 하나를 읽거나 쓸 때마다 mem을 하나씩 센다. 같은 입력과 같은 매개변수에서
-\CEE/ 원본과 mem 수가 하나도 틀리지 않는다면, 옮긴 것이 맞다는 증거로 그보다 강한
-것을 찾기 어렵다. 이 원칙은 뜻밖의 곳까지 손을 뻗는다. 변수에 번호를 매기는 차례,
-절을 쌓는 차례까지 원본과 같아야 하기 때문이다. 이 글의 절 쌓기가 조금 유난스러워
-보인다면 그 까닭이다.
+There is just one rule: {\it The mem counts must come out exactly as they do in
+the original.} Knuth's programs charge one mem each time they read or write a
+64-bit word. If the port agrees with the \CEE/ original to the last mem, on the
+same input with the same parameters, it's hard to think of stronger evidence
+that the port is right. The rule reaches into unexpected places, because even
+the order in which variables are numbered, and the order in which clauses are
+stored, must agree with the original. If the way this program stores its clauses
+looks a bit fussy, that's the reason.
 
-@ 패키지는 네 편의 글로 짓는다.
+@ The package is made of four webs.
 \smallskip
-\item{$\bullet$} 첫째 글 \.{sat.gw}는 지금 읽는 이 글이다. 리터럴을 적는 법과, 절을
-받아 쌓아 두는 솔버의 겉모습을 담는다.
-\item{$\bullet$} 둘째 글 \.{io.gw}는 커누스의 절 형식과 DIMACS 형식을 읽는다.
-\item{$\bullet$} 셋째 글 \.{cdcl.gw}는 \.{SAT13}의 알맹이다. 쌓아 둔 절로 진짜
-자료 구조를 짓고 푼다. 원본에 없는 가정 리터럴과 점진적 풀이도 여기 보탰다.
-\item{$\bullet$} 넷째 글 \.{simplify.gw}는 \.{SAT12}의 전처리와 \.{SAT12-ERP}의 되살림이다.
+\item{$\bullet$} The first, \.{sat.gw}, is the one you are reading. It says how
+literals are represented, and it presents the face of the solver, which takes
+clauses and stores them.
+\item{$\bullet$} The second, \.{io.gw}, reads clauses in Knuth's format and in
+DIMACS format.
+\item{$\bullet$} The third, \.{cdcl.gw}, is the heart of \.{SAT13}. It builds the
+real data structures from the stored clauses, and solves. Assumption literals
+and incremental solving, which the original doesn't have, were added there too.
+\item{$\bullet$} The fourth, \.{simplify.gw}, has the preprocessing of \.{SAT12}
+and the restoration of \.{SAT12-ERP}.
 \smallskip\noindent
-어느 글이나 혼자 읽을 수 있게 썼다. 이 글의 뼈대는 다음과 같다.
+I've tried to make each of them readable by itself. Here is the skeleton of this
+one.
 
 @c
 package sat
@@ -64,197 +77,216 @@ import (
 	"strconv"
 )
 
-@<자료 구조@>
+@<Types and constants@>
 
-@<함수들@>
+@<Functions@>
 
-@* 리터럴.
-변수에는 1부터 차례로 번호를 붙인다. 커누스를 따라, 번호가 $k$인 변수의 두
-리터럴을 정수 $2k$와 $2k+1$로 적는다. 앞의 것이 $v$이고 뒤의 것이 $\bar v$다.
+@* Literals.
+Variables are numbered 1, 2, and so on. Following Knuth, I represent the two
+literals of variable number~$k$ by the integers $2k$ and $2k+1$. The first of
+these is $v$, and the second is $\bar v$.
 
-이렇게 적으면 좋은 점이 셋 있다. 부정은 맨 아래 비트를 뒤집는 일이고, 변수는
-오른쪽으로 한 칸 미는 일이다. 리터럴을 그대로 배열의 첨자로 쓸 수 있다. 그리고
-0과 1은 어떤 리터럴도 아니므로 0을 ``없음''의 표시로 마음 놓고 쓸 수 있다.
-\.{SAT13}은 이 세 가지를 모두 요긴하게 쓴다.
+This representation has three advantages. To complement a literal we flip its
+lowest bit, and to get its variable we shift right by one. A literal can serve
+directly as an array index. And since neither 0 nor~1 is a literal, we're free
+to let 0 mean ``none.'' \.{SAT13} makes good use of all three.
 
-@<자료 구조@>=
+@<Types and constants@>=
 type Lit uint32
 
-@ 변수 번호에서 리터럴을 얻는 두 문.
+@ Two functions go from the number of a variable to its literals.
 
-@<함수들@>=
+@<Functions@>=
 func Pos(v int) Lit { return Lit(v) << 1 }
 
 func Neg(v int) Lit { return Lit(v)<<1 | 1 }
 
-@ 거꾸로 리터럴에서 변수 번호와 부호를 얻는 문, 그리고 리터럴을 뒤집는 문.
+@ Conversely, these functions find the variable and the sign of a literal; and
+one of them complements it.
 
-@<함수들@>=
+@<Functions@>=
 func (l Lit) Var() int { return int(l >> 1) }
 
 func (l Lit) Not() Lit { return l ^ 1 }
 
 func (l Lit) IsNeg() bool { return l&1 != 0 }
 
-@* 솔버.
-커누스의 입출력 껍데기는 두 단계로 일한다. 먼저 절을 모두 읽어 ``임시 표''에
-쌓아 두고, 다 읽은 다음에야 그 표를 거꾸로 되감으며(unwinding) 진짜 자료 구조를
-짓는다. 입력이 얼마나 클지 모르니 \CEE/에서는 이렇게 할 수밖에 없다. 임시 표는
-작은 덩어리(chunk)를 필요할 때마다 |malloc|해서 이어 붙인 사슬이다.
+@* The solver.
+Knuth's ``I/O wrapper'' works in two stages. First it reads all of the clauses
+and puts them into temporary tables; only when everything has been read does it
+build the real data structures, by ``unwinding'' those tables from back to
+front. The size of the input isn't known in advance, so there is hardly any
+other way to do it in \CEE/. The temporary table is a chain of small chunks,
+each of them obtained from |malloc| when it's needed.
 
-\GO/의 조각(slice)은 저절로 자라므로 덩어리 사슬이 필요 없다. 그러나 두 단계로
-나누는 짜임새는 그대로 둔다. 되감기 때문에 절이 입력의 {\it 거꾸로\/} 쌓이고,
-그 차례가 mem 수에 그대로 드러나기 때문이다. 그래서 이 글의 솔버는 임시 표만
-들고 있고, 진짜 자료 구조는 처음 푸는 순간에 \.{cdcl.gw}가 짓는다. 한 번 풀고 난
-뒤에 절을 더 보태고 다시 풀어도 된다(점진적 풀이). 그때 무엇을 간직하고 무엇을
-다시 짓는지는 \.{cdcl.gw}가 말한다.
+A \GO/ slice grows by itself, so we don't need a chain of chunks. But I keep the
+two stages, because the unwinding causes the clauses to be stored in the {\it
+reverse\/} of their input order, and that order shows up in the mem counts.
+Therefore the solver of this web holds only the temporary tables; the real data
+structures are built by \.{cdcl.gw}, at the moment when we first solve. It's
+all right to add more clauses after solving, and to solve again (that's
+incremental solving); \.{cdcl.gw} explains what is kept in that case and what is
+built anew.
 
-@<자료 구조@>=
+@<Types and constants@>=
 type Solver struct {
-	@<|Solver|의 필드@>
+	@<Fields of |Solver|@>
 }
 
-@ 변수마다 이름이 있을 수 있다. 커누스의 입력에서는 모든 변수가 이름으로만
-나타나고, 이름이 처음 나온 차례가 곧 변수 번호다. 원본은 여기에 손수 짠 해시
-표를 쓰지만 \GO/에는 사전(map)이 있다. 이름 없이 만든 변수는 빈 문자열을 이름으로
-갖고 사전에는 오르지 않는다. 번호가 0인 변수는 없으므로 |names[0]|은 비워 둔다.
+@ A variable may have a name. In Knuth's input, variables appear only by name,
+and their numbers are given by the order in which the names first appear. The
+original has a handmade hash table for this purpose, but \GO/ has maps. A
+variable that was created without a name has the empty string for its name, and
+it isn't in the map. There is no variable number~0, so |names[0]| goes unused.
 
-@<|Solver|의 필드@>=
-names []string       // |names[v]|는 변수 |v|의 이름
-index map[string]int // 이름에서 변수 번호로
+@<Fields of |Solver|@>=
+names []string       // |names[v]| is the name of variable |v|
+index map[string]int // from names to variable numbers
 
-@ 받아들인 절의 리터럴은 모두 |cells| 하나에 입력 차례대로 늘어놓는다. 절과 절의
-경계는 첫 리터럴에 붙인 표 비트 |firstLit|로 안다. 원본도 똑같이 한다. 거기서는
-포인터의 낮은 두 비트에 ``부정''과 ``절의 첫 리터럴''을 숨겨 두는데, 우리
-리터럴은 이미 맨 아래 비트에 부호를 담고 있으니 맨 위 비트 하나만 빌리면 된다.
-그 비트를 빌리는 값으로 변수 번호는 $2^{30}$보다 작아야 한다. 원본의 한계는
-$2^{31}$이었다.
+@ The literals of all the clauses that we've accepted are laid out in a single
+slice called |cells|, in the order of input. The boundaries between clauses are
+known from a mark bit, |firstLit|, on the first literal of each clause. The
+original does the same thing: It hides ``negative'' and ``first literal of a
+clause'' in the two low-order bits of a pointer. Our literals already carry
+their sign in the lowest bit, so it's enough to borrow one bit at the top. The
+price we pay for it is that variable numbers must be less than $2^{30}$; the
+limit in the original was $2^{31}$.
 
-@<자료 구조@>=
+@<Types and constants@>=
 const (
-	firstLit Lit = 1 << 31   // 절의 첫 리터럴에 붙이는 표
-	maxVar       = 1<<30 - 1 // 변수 번호의 상한
+	firstLit Lit = 1 << 31   // marks the first literal of a clause
+	maxVar       = 1<<30 - 1 // the largest variable number
 )
 
-@ 지금 쌓고 있는 절은 |cells[start:]|에 있다.
+@ The clause now being stored is in |cells[start:]|.
 
-@<|Solver|의 필드@>=
-cells []Lit // 받아들인 모든 절의 리터럴
-start int   // 지금 쌓는 절이 |cells|에서 시작하는 자리
+@<Fields of |Solver|@>=
+cells []Lit // the literals of all clauses accepted
+start int   // where the current clause begins in |cells|
 
-@ 한 절 안에 같은 변수가 두 번 나오면 알아차려야 한다. 커누스는 변수마다 도장을
-하나씩 두고, 절에 번호를 매겨 그 번호를 찍는다. 양의 리터럴로 나오면 절 번호를,
-음의 리터럴로 나오면 그 음수를 찍는다. 절 번호가 늘 새로우니 도장을 지울 필요가
-없다.
+@ We need to notice when a variable occurs twice in the same clause. Knuth gives
+each variable a stamp, gives each clause a serial number, and stamps the
+variable with that number when it occurs positively, or with the negative of
+that number when it occurs negatively. Serial numbers are always new, so the
+stamps never need to be erased.
 
-@<|Solver|의 필드@>=
-stamp  []int // 변수가 절 |serial|에 나왔으면 $\pm$|serial|
-serial int   // 지금까지 시작한 절의 수
+@<Fields of |Solver|@>=
+stamp  []int // $\pm$|serial| if the variable is in clause |serial|
+serial int   // the number of clauses begun so far
 
-@ 원본은 절을 읽으면서 몇 가지를 센다. 리터럴이 하나인 절과 둘인 절의 수는
-\.{SAT13}이 |mem|의 크기를 정할 때 쓴다. 빈 절에 대해서는 커누스와 조금 다르게
-한다. 원본은 빈 줄을 ``엄밀히 말하면 만족할 수 없는 절''이라 적어 놓고도 그냥
-건너뛰는데, 사람이 손으로 쓰는 입력에서는 빈 줄이 흔하기 때문이다. 커누스 형식을
-읽을 때는 나도 빈 줄을 건너뛴다. 하지만 |AddClause|를 인자 없이 부르거나 DIMACS
-입력에 빈 절이 있다면, 그것은 누군가 일부러 넣은 빈 절이다. 그런 절이 하나라도
-들어오면 식은 만족할 수 없고, 그 사실을 |empty|에 적어 둔다.
+@ The original counts a few things as it reads the clauses. \.{SAT13} uses the
+number of unary clauses and the number of binary clauses when it decides how big
+|mem| should be. With empty clauses I depart from Knuth a little. His program
+notes that an empty line, ``strictly speaking,'' would be unsatisfiable, but
+ignores it just the same, since empty lines are common in input that people type
+by hand. I ignore empty lines too, when reading Knuth's format. But if somebody
+calls |AddClause| with no arguments, or if DIMACS input has an empty clause,
+then that clause was put there on purpose. A single one of them makes the
+formula unsatisfiable, and we record the fact in |empty|.
 
-@<|Solver|의 필드@>=
-clauses  int  // 받아들인 절의 수
-unaries  int  // 그 가운데 리터럴이 하나인 절의 수
-binaries int  // 리터럴이 둘인 절의 수
-empty    bool // 빈 절을 받았는가
+@<Fields of |Solver|@>=
+clauses  int  // the number of clauses accepted
+unaries  int  // how many of them have one literal
+binaries int  // how many have two
+empty    bool // have we been given an empty clause?
 
-@ 푸는 데 쓰는 것들. 매개변수 |Params|는 커누스의 명령 줄 선택들이고, 푼 뒤에는
-통계와 해가 남는다. |proof|는 배운 절을 적어 둘 곳이고, |trace|는 결정마다 트레일을
-넘겨줄 곳이다. 이것들의 뜻은 \.{cdcl.gw}에서 설명한다.
+@ Next come the things that are used for solving. The parameters, |Params|, are
+Knuth's command-line options; the statistics and the solution are what remains
+after we've solved. Learned clauses are written to |proof|, and |trace| is handed
+the trail at every decision. The meaning of all this is explained in
+\.{cdcl.gw}.
 
-@<|Solver|의 필드@>=
-Params Params     // 푸는 방식을 정하는 매개변수
-stats  Stats      // 마지막 풀이의 통계
-model  []Lit      // 마지막 풀이에서 찾은 해, 트레일 차례대로
-truth  []bool     // |truth[v]|는 그 해에서 변수 |v|의 값
-failed []Lit      // 마지막 풀이를 만족할 수 없게 한 가정들
-state  *cdclState // 풀이 사이에 간직하는 상태, 없으면 nil
-proof  io.Writer  // 배운 절을 증서로 적을 곳, 없으면 nil
+@<Fields of |Solver|@>=
+Params Params     // parameters that govern the solving
+stats  Stats      // statistics of the last solve
+model  []Lit      // the solution it found, in trail order
+truth  []bool     // |truth[v]| is the value of |v| in that solution
+failed []Lit      // the assumptions that made it unsatisfiable
+state  *cdclState // what we keep between solves, or nil
+proof  io.Writer  // where to write learned clauses, or nil
 
-trace func(level int, trail []Lit) // 결정 직전마다 부를 곳, 없으면 nil
+trace func(level int, trail []Lit) // called before each decision, or nil
 
-@ 전처리에 쓰는 것들. 매개변수 |SimplifyParams|, 마지막 전처리의 통계, 그리고 줄인 절과
-erp 자료를 담은 결과다. 결과가 있으면 |Solve|는 줄인 절을 푼다. 이것들의 뜻은
-\.{simplify.gw}에서 설명한다.
+@ And these are used for preprocessing: the parameters, |SimplifyParams|; the
+statistics of the last preprocessing; and its result, which holds the reduced
+clauses and the erp data. If there is a result, |Solve| works on the reduced
+clauses. See \.{simplify.gw} for the details.
 
-@<|Solver|의 필드@>=
-SimplifyParams SimplifyParams // 전처리의 매개변수
-simpStats      SimplifyStats  // 마지막 전처리의 통계
-pre            *preprocessed  // 전처리 결과, 없으면 nil
+@<Fields of |Solver|@>=
+SimplifyParams SimplifyParams // parameters of the preprocessor
+simpStats      SimplifyStats  // statistics of the last preprocessing
+pre            *preprocessed  // the result of preprocessing, or nil
 
-@ 새 솔버를 만드는 문. 번호 0짜리 자리를 미리 채우고, 매개변수는 커누스의
-기본값으로 둔다.
+@ Here's how to make a new solver. The place for variable number~0 is filled in
+advance, and the parameters get Knuth's default values.
 
-@<함수들@>=
+@<Functions@>=
 func New() *Solver {
 	return &Solver{names: []string{""}, stamp: []int{0}, index: map[string]int{},
 		Params: defaultParams, SimplifyParams: defaultSimplifyParams}
 }
 
-@ 이름 없는 변수를 새로 만들고 그 양의 리터럴을 돌려주는 문. 조합 문제를 절로
-옮기는 프로그램은 대개 이 문으로 변수를 만든다.
+@ |NewVar| creates a variable without a name and returns its positive literal.
+Programs that translate combinatorial problems into clauses usually make their
+variables this way.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) NewVar() Lit {
 	v := len(s.names)
 	if v > maxVar {
-		panic("sat: 변수가 너무 많다")
+		panic("sat: too many variables")
 	}
 	s.names = append(s.names, "")
 	s.stamp = append(s.stamp, 0)
 	return Pos(v)
 }
 
-@ 이름으로 변수를 찾되, 없으면 새로 만드는 문. 커누스의 해시 표가 하던 일이다.
-돌려주는 것은 양의 리터럴이다.
+@ |Lookup| finds a variable by name, creating it if it doesn't exist. That was
+the job of Knuth's hash table. Again the positive literal is returned.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) Lookup(name string) Lit {
 	if v, ok := s.index[name]; ok {
 		return Pos(v)
 	}
-	@<|name|을 이름으로 쓸 수 있는지 확인한다@>
+	@<Make sure that |name| is usable as a name@>
 	l := s.NewVar()
 	s.names[l.Var()] = name
 	s.index[name] = l.Var()
 	return l
 }
 
-@ 이름은 커누스의 형식으로 다시 적을 수 있어야 한다. 그러니 빈칸이나 제어 문자가
-끼면 안 되고, 부정 표시 \.{\~}로 시작해서도 안 된다. 원본은 이름을 여덟 글자로
-묶어 두지만(64비트 낱말 하나에 담으려고) 여기서는 길이를 따지지 않는다. 글자는
-원본처럼 ASCII로 한정한다.
+@ We must be able to write a name in Knuth's format again. Hence it can't contain
+spaces or control characters, and it can't begin with \.{\~}, the sign of
+negation. The original limits a name to eight characters, so that it will fit in
+one 64-bit word; we don't care about the length. The characters are confined to
+ASCII, as they are in the original.
 
-@<|name|을 이름으로 쓸 수 있는지 확인한다@>=
+@<Make sure that |name| is usable as a name@>=
 if name == "" || name[0] == '~' {
-	panic(fmt.Sprintf("sat: 쓸 수 없는 이름 %q", name))
+	panic(fmt.Sprintf("sat: unusable name %q", name))
 }
 for i := 0; i < len(name); i++ {
 	if name[i] <= ' ' || name[i] > '~' {
-		panic(fmt.Sprintf("sat: 쓸 수 없는 이름 %q", name))
+		panic(fmt.Sprintf("sat: unusable name %q", name))
 	}
 }
 
-@ 몇 가지를 알려 주는 문들. 리터럴의 수는 겹친 리터럴을 걸러 낸 뒤의 수다.
+@ Some simple inquiries. Duplicate literals have already been weeded out when the
+literals are counted.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) NumVars() int { return len(s.names) - 1 }
 
 func (s *Solver) NumClauses() int { return s.clauses }
 
 func (s *Solver) NumLiterals() int { return len(s.cells) }
 
-@ 변수와 리터럴의 이름을 알려 주는 문. 이름 없는 변수는 \.{\#}에 번호를 붙여
-부른다. 커누스의 입력에서 \.{\#}로 시작하는 이름은 본 적이 없다.
+@ These functions tell the name of a variable or a literal. A variable without a
+name is called \.{\#} followed by its number. I've never seen a name that begins
+with \.{\#} in any of Knuth's inputs.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) Name(v int) string {
 	if s.names[v] == "" {
 		return "#" + strconv.Itoa(v)
@@ -269,37 +301,44 @@ func (s *Solver) LitName(l Lit) string {
 	return s.Name(l.Var())
 }
 
-@* 절 쌓기.
-절은 세 걸음으로 쌓는다. 절을 시작하고, 리터럴을 하나씩 보태고, 절을 마친다.
-한 번에 넘기면 될 것을 굳이 셋으로 나눈 까닭은 원본의 한 가지 버릇 때문이다.
+@* Storing the clauses.
+A clause is stored in three steps: We begin it, add its literals one at a time,
+and end it. One step would seem to be enough; the reason for three is a certain
+habit of the original.
 
-리터럴을 보태다가 절이 늘 참이라는 것이 드러나면(가령 $x\lor\bar x$), 원본은
-그 자리에서 |goto|로 빠져나가 줄의 나머지를 {\it 읽지도 않는다}. 그러면 그
-뒤에 처음 나오는 이름은 변수로 만들어지지 않는다. 변수 번호는 이름이 처음 나온
-차례로 매겨지므로, 번호를 원본과 맞추려면 이 버릇까지 따라야 한다. 그래서 글자를
-읽는 쪽이 리터럴을 하나 만들 때마다 곧바로 보태고, 절이 늘 참이 되었다는 답을
-받으면 곧바로 읽기를 멈춘다. 이 세 걸음은 |AddClause|, 그리고 \.{io.gw}의 두 읽개가
-함께 쓴다.
+If a clause turns out to be always true while its literals are being added (for
+example, $x\lor\bar x$), the original jumps out with a |goto|, and {\it doesn't
+even read\/} the rest of the line. A name that makes its first appearance there
+doesn't become a variable. Variables are numbered in the order in which their
+names first appear, so we have to imitate this habit if our numbers are to agree
+with the original's. Therefore whoever reads the text adds each literal as soon
+as it is made, and stops reading at once when told that the clause has become
+true. The three steps are shared by |AddClause| and by the two readers of
+\.{io.gw}.
 
-절을 시작할 때는 전처리 결과를 버린다. 전처리가 없앤 변수가 든 절이 새로 들어오면
-erp 자료가 더는 맞지 않기 때문이다.
+When a clause begins, we throw away the result of preprocessing, because the erp
+data would no longer be right if the new clause contained a variable that the
+preprocessor has eliminated.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) beginClause() {
 	s.pre = nil
 	s.serial++
 	s.start = len(s.cells)
 }
 
-@ 리터럴 |l|을 지금 쌓는 절에 보태는 문. 절이 늘 참이 되어 버렸으면 절을 통째로
-걷어 내고 |false|를 돌려준다. 이때는 |endClause|를 부르면 안 된다.
+@ |addLit| adds the literal |l| to the current clause. If that makes the clause
+always true, it removes the whole clause and returns |false|; in such a case
+|endClause| must not be called.
 
-변수에 이 절의 도장이 이미 찍혀 있다면 두 경우가 있다. 부호가 같으면 겹친 리터럴이니
-조용히 버린다. 부호가 다르면 절이 늘 참이다. 도장이 양수인데 |l|이 음이거나,
-도장이 음수인데 |l|이 양이면 부호가 다른 것이다. 곧 ``도장이 양수인가''와
-``|l|이 음인가''가 같은 답을 내면 부호가 다르다.
+When the variable already has the stamp of this clause, there are two
+possibilities. If the signs agree, the literal is a duplicate, and we quietly
+drop it. If they differ, the clause is always true. They differ when the stamp is
+positive and |l| is negative, or when the stamp is negative and |l| is positive;
+in other words, when the questions ``is the stamp positive?'' and ``is |l|
+negative?'' have the same answer.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) addLit(l Lit) bool {
 	v := l.Var()
 	if st := s.stamp[v]; st == s.serial || st == -s.serial {
@@ -309,11 +348,11 @@ func (s *Solver) addLit(l Lit) bool {
 		}
 		return true
 	}
-	@<변수 |v|에 도장을 찍고 |l|을 |cells|에 넣는다@>
+	@<Stamp variable |v| and put |l| into |cells|@>
 	return true
 }
 
-@ @<변수 |v|에 도장을 찍고...@>=
+@ @<Stamp variable |v|...@>=
 if l.IsNeg() {
 	s.stamp[v] = -s.serial
 } else {
@@ -324,9 +363,9 @@ if len(s.cells) == s.start {
 }
 s.cells = append(s.cells, l)
 
-@ 절을 마치는 문. 리터럴이 하나도 남지 않았으면 빈 절이다.
+@ |endClause| ends a clause. If no literals are left, the clause is empty.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) endClause() {
 	switch len(s.cells) - s.start {
 	case 0:
@@ -340,14 +379,16 @@ func (s *Solver) endClause() {
 	s.clauses++
 }
 
-@ 이제 바깥에 내놓는 문을 쓸 수 있다. 리터럴들 |lits|로 이루어진 절을 보태는 문이다.
-겹친 리터럴은 하나만 남기고, 늘 참인 절은 버리고, 인자가 없으면 빈 절로 친다.
+@ Now we're ready for the function that the outside world sees. |AddClause| adds
+the clause whose literals are |lits|. Only one copy of a duplicate literal is
+kept; a clause that's always true is discarded; and if there are no arguments,
+we have the empty clause.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) AddClause(lits ...Lit) {
 	s.beginClause()
 	for _, l := range lits {
-		@<|l|이 이 솔버의 리터럴인지 확인한다@>
+		@<Make sure that |l| is a literal of this solver@>
 		if !s.addLit(l) {
 			return
 		}
@@ -355,18 +396,20 @@ func (s *Solver) AddClause(lits ...Lit) {
 	s.endClause()
 }
 
-@ 남의 솔버에서 만든 리터럴이나 0 같은 값이 들어오면 여기서 걸린다. 표 비트가
-섞인 값도 변수 번호가 터무니없이 커지므로 함께 걸린다.
+@ Values like 0, or a literal from some other solver that has more variables, are
+caught here. So are values in which the mark bit is set, because their variable
+numbers are absurdly large.
 
-@<|l|이 이 솔버의 리터럴인지 확인한다@>=
+@<Make sure that |l| is a literal of this solver@>=
 if v := l.Var(); v == 0 || v >= len(s.names) {
-	panic(fmt.Sprintf("sat: 없는 변수의 리터럴 %d", uint32(l)))
+	panic(fmt.Sprintf("sat: literal %d of a nonexistent variable", uint32(l)))
 }
 
-@ 쌓인 절을 입력 차례대로 하나씩 내놓는 문. 절마다 새 조각을 만들어 주므로 받는
-쪽이 마음대로 고쳐도 된다. 절을 다른 형식으로 적어 내거나 시험할 때 쓴다.
+@ |Clauses| delivers the stored clauses one by one, in the order of input. Each
+of them is a fresh slice, so the recipient may change it at will. This function
+is useful for testing, and for writing the clauses in some other format.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) Clauses() iter.Seq[[]Lit] {
 	return func(yield func([]Lit) bool) {
 		for i := 0; i < len(s.cells); {
@@ -386,8 +429,8 @@ func (s *Solver) Clauses() iter.Seq[[]Lit] {
 	}
 }
 
-@* 시험.
-시험은 \.{sat\_test.go}로 따로 짜낸다.
+@* Testing.
+The tests are tangled into a separate file, \.{sat\_test.go}.
 
 @(sat_test.go@>=
 package sat
@@ -397,82 +440,83 @@ import (
 	"testing"
 )
 
-@<시험들@>
+@<Tests@>
 
-@ 첫째 시험은 리터럴을 적는 법이 커누스와 같은지 본다. 변수 5의 두 리터럴은
-10과 11이어야 한다.
+@ The first test checks that literals are represented as Knuth does it. The two
+literals of variable~5 should be 10 and~11.
 
-@<시험들@>=
+@<Tests@>=
 func TestLit(t *testing.T) {
 	l := Pos(5)
 	if l != 10 || Neg(5) != 11 || l.Not() != Neg(5) || l.Not().Not() != l {
-		t.Errorf("리터럴 %d, %d가 10, 11이 아니다", l, Neg(5))
+		t.Errorf("the literals are %d and %d, not 10 and 11", l, Neg(5))
 	}
 	if l.Var() != 5 || Neg(5).Var() != 5 || l.IsNeg() || !Neg(5).IsNeg() {
-		t.Error("리터럴에서 변수나 부호를 잘못 읽었다")
+		t.Error("wrong variable or sign from a literal")
 	}
 }
 
-@ 둘째 시험은 절 쌓기의 규칙을 본다. 겹친 리터럴은 하나만 남고, 늘 참인 절은
-사라지며, 빈 절은 |empty|에 적힌다.
+@ The second test checks the rules for storing clauses: Only one copy of a
+duplicate literal remains, a clause that's always true disappears, and an empty
+clause is recorded in |empty|.
 
-@<시험들@>=
+@<Tests@>=
 func TestAddClause(t *testing.T) {
 	s := New()
 	a, b, c := s.NewVar(), s.NewVar(), s.NewVar()
 	s.AddClause(a, b.Not(), a)
 	s.AddClause(b, c, b.Not())
 	s.AddClause(c)
-	@<쌓인 절이 기대와 같은지 본다@>
+	@<Compare the stored clauses with what we expect@>
 	if s.empty {
-		t.Error("빈 절을 넣지 않았는데 빈 절이 있다고 한다")
+		t.Error("an empty clause is reported, but none was added")
 	}
 	s.AddClause()
 	if !s.empty || s.NumClauses() != 2 {
-		t.Error("빈 절을 제대로 적지 못했다")
+		t.Error("the empty clause was not recorded properly")
 	}
 }
 
-@ @<쌓인 절이 기대와 같은지 본다@>=
+@ @<Compare the stored clauses with what we expect@>=
 want := [][]Lit{{a, b.Not()}, {c}}
 got := slices.Collect(s.Clauses())
 if !slices.EqualFunc(got, want, slices.Equal[[]Lit]) {
-	t.Errorf("절이 %v인데 %v여야 한다", got, want)
+	t.Errorf("the clauses are %v, but should be %v", got, want)
 }
 if s.NumClauses() != 2 || s.unaries != 1 || s.binaries != 1 || s.NumLiterals() != 3 {
-	t.Errorf("수가 틀렸다: 절 %d, 리터럴 %d", s.NumClauses(), s.NumLiterals())
+	t.Errorf("wrong counts: %d clauses, %d literals", s.NumClauses(), s.NumLiterals())
 }
 
-@ 셋째 시험은 이름을 본다. 같은 이름은 같은 변수를 주어야 하고, 이름 없는 변수와
-섞여도 번호가 차례대로 붙어야 한다. 잘못된 이름과 남의 리터럴은 |panic|을 일으켜야
-한다.
+@ The third test is about names. The same name must yield the same variable, and
+the numbers must come out in order even when variables without names are mixed in.
+An improper name, or a literal that isn't ours, must cause a |panic|.
 
-@<시험들@>=
+@<Tests@>=
 func TestNames(t *testing.T) {
 	s := New()
 	x := s.Lookup("x")
 	u := s.NewVar()
 	if s.Lookup("x") != x || x.Var() != 1 || u.Var() != 2 {
-		t.Error("이름에서 변수를 잘못 찾았다")
+		t.Error("wrong variable from a name")
 	}
 	if s.LitName(x.Not()) != "~x" || s.LitName(u) != "#2" {
-		t.Errorf("이름이 %s, %s로 나왔다", s.LitName(x.Not()), s.LitName(u))
+		t.Errorf("the names came out as %s and %s", s.LitName(x.Not()), s.LitName(u))
 	}
-	@<잘못 쓰면 |panic|이 나는지 본다@>
+	@<See that misuse causes a |panic|@>
 }
 
-@ @<잘못 쓰면 |panic|이 나는지 본다@>=
+@ @<See that misuse causes a |panic|@>=
 mustPanic := func(what string, fn func()) {
 	defer func() {
 		if recover() == nil {
-			t.Errorf("%s인데 panic이 나지 않았다", what)
+			t.Errorf("no panic from %s", what)
 		}
 	}()
 	fn()
 }
-mustPanic("빈칸이 낀 이름", func() { s.Lookup("a b") })
-mustPanic("~로 시작하는 이름", func() { s.Lookup("~a") })
-mustPanic("없는 변수", func() { s.AddClause(Pos(3)) })
-mustPanic("리터럴 0", func() { s.AddClause(0) })
+mustPanic("a name with a space", func() { s.Lookup("a b") })
+mustPanic("a name that begins with ~", func() { s.Lookup("~a") })
+mustPanic("a nonexistent variable", func() { s.AddClause(Pos(3)) })
+mustPanic("literal 0", func() { s.AddClause(0) })
 
-@* 색인.
+@* Index.
