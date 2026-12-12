@@ -1,22 +1,24 @@
-\input kotexgweb
+\datethis
 
-\def\title{N-퀸}
+\def\title{The $n$ queens problem}
 
 @s sat.Lit int
 @s sat.Solver int
 
-@* 들어가며.
-서로 잡아먹지 못하게 퀸 $n$개를 $n\times n$ 판에 놓는 문제다. 1848년에 Max Bezzel이
-여덟 개짜리를 내놓았고, 이태 뒤 Franz Nauck이 92가지 답을 찾아냈다.
+@* Introduction.
+The problem is to place $n$ queens on an $n\times n$ board in such a way that none of them
+attacks another. Max Bezzel posed it for eight queens in 1848, and Franz Nauck found all
+92 of the solutions two years later.
 @^Bezzel, Max@>
 @^Nauck, Franz@>
 
-옆집 BDD 패키지의 예제에도 같은 이름의 프로그램이 있다. 거기서는 조건을 모두 BDD로
-엮은 다음 답을 하나도 늘어놓지 않고 개수를 센다. 대신 판이 조금만 커져도 BDD가
-감당하지 못한다. SAT 솔버는 정반대다. 답 하나를 찾는 일은 판이 수백 칸이어도
-눈 깜짝할 새에 끝나지만, 답을 세려면 하나씩 찾을 수밖에 없다. 이 프로그램은 두
-얼굴을 모두 보여 준다. 그냥 부르면 해 하나를 찾아 그리고, \.{-count}를 주면 해를
-모두 센다.
+There's a program of the same name among the examples of my BDD package, next door. That one
+combines all the conditions into a single BDD, and then counts the solutions without
+listing any of them; but the BDD becomes unmanageable as soon as the board gets a little
+larger. A SAT solver has exactly the opposite character. It finds one solution in the twinkling
+of an eye, even when the board has thousands of cells; but if we want to count the
+solutions, it can only find them one by one. This program shows both faces. Normally it
+finds a single solution and draws it; with the option \.{-count} it counts them all.
 
 @c
 package main
@@ -32,30 +34,32 @@ import (
 )
 
 func main() {
-	@<명령줄을 읽는다@>
-	@<조건을 절로 적는다@>
+	@<Process the command line@>
+	@<Express the conditions as clauses@>
 	if *count {
-		@<해를 모두 센다@>
+		@<Count all the solutions@>
 	} else {
-		@<해를 하나 찾아 그린다@>
+		@<Find one solution and draw it@>
 	}
 }
 
-@<함수들@>
+@<Functions@>
 
-@ @<명령줄을 읽는다@>=
-n := flag.Int("n", 8, "판의 크기")
-count := flag.Bool("count", false, "해를 모두 센다")
+@ @<Process the command line@>=
+n := flag.Int("n", 8, "size of the board")
+count := flag.Bool("count", false, "count all the solutions")
 flag.Parse()
 
-@* 조건 적기.
-칸 $(i,j)$마다 변수를 하나 둔다. 참이면 그 칸에 퀸이 있다. 조건은 BDD 판과 똑같이
-둘이다. 행마다 퀸이 적어도 하나 있어야 하고, 서로 잡는 두 칸에 함께 놓일 수 없다.
-앞의 것은 길이 $n$인 절 $n$개가 되고, 뒤의 것은 이진 절 $\bar a\lor\bar b$가 된다.
-$n=100$이면 이진 절이 백만 개를 조금 넘는다. 솔버는 이진 절을 따로 빠르게
-다루므로 걱정할 것 없다. 행을 채우고 나면 열마다 하나씩이라는 것은 저절로 따라온다.
+@* Expressing the conditions.
+There's one variable for each cell $(i,j)$; it's true if that cell has a queen. The
+conditions are the same two that we use with BDDs: Every row must have at least one queen,
+and two cells that attack each other can't both be occupied. The first of these gives us
+$n$ clauses of length~$n$, and the second gives binary clauses $\bar a\lor\bar b$. There are
+more than 1.6 million binary clauses when $n=100$; but that's nothing to worry about, because
+the solver has a special, fast way to deal with them. Once every row has been filled, the
+columns take care of themselves: Each will have exactly one queen.
 
-@<조건을 절로 적는다@>=
+@<Express the conditions as clauses@>=
 s := sat.New()
 x := make([]sat.Lit, *n**n)
 for i := range x {
@@ -64,11 +68,11 @@ for i := range x {
 for i := 0; i < *n; i++ {
 	s.AddClause(x[i**n : (i+1)**n]...)
 }
-@<서로 잡는 두 칸은 함께 놓일 수 없다@>
+@<Don't put queens on two cells that attack each other@>
 
-@ 같은 짝을 두 번 적지 않도록 첨자가 작은 칸을 앞에 둔다.
+@ The cell with the smaller index comes first, so that we don't consider any pair twice.
 
-@<서로 잡는 두 칸은...@>=
+@<Don't put queens on two cells that attack each other@>=
 for p := range x {
 	for q := p + 1; q < len(x); q++ {
 		i, j, k, l := p / *n, p % *n, q / *n, q % *n
@@ -78,30 +82,35 @@ for p := range x {
 	}
 }
 
-@* 찾기와 세기.
-해를 하나 찾으면 그림과 함께 풀이에 든 mem을 찍는다.
+@* Finding and counting.
+When we find a solution, we print the cost of finding it, in mems, together with a picture.
 
-@<해를 하나 찾아 그린다@>=
+@<Find one solution and draw it@>=
 st, err := s.Solve(context.Background())
 check(err)
-fmt.Printf("%d-퀸: %v, 절 %d개, %v\n", *n, st, s.NumClauses(), s.Stats())
+fmt.Printf("%d queens: %v, %d clauses, %v\n", *n, st, s.NumClauses(), s.Stats())
 if st == sat.Sat {
 	fmt.Print(board(s, x, *n))
 }
 
-@ 해를 세는 방법은 곧다. 해를 하나 찾을 때마다 ``바로 이 해는 안 된다''는 절을 더하고
-다시 푼다. 해마다 퀸이 정확히 $n$개이므로, 퀸이 놓인 칸들의 부정을 모은 절
-하나면 그 해만 막힌다. 더는 풀리지 않으면 다 센 것이다.
+@ There's a straightforward way to count the solutions. Whenever we find one, we add a clause
+that says ``anything but this,'' and solve again. Every solution has exactly $n$ queens;
+therefore a single clause, consisting of the complements of the occupied cells, blocks that
+solution and no other. When the clauses finally become unsatisfiable, we've counted everything.
 
-이 길은 해의 수만큼 풀어야 하고, 막는 절이 쌓일수록 남은 해를 찾기가 어려워진다.
-처음에 이 패키지의 |Solve|는 부를 때마다 절 전체로 자료 구조를 새로 짓고 배운 것을
-모두 잊었다. 그때는 10-퀸의 724개를 세는 데 mem 200억 개, 23초가 걸렸다. 지금의
-|Solve|는 절을 더하고 다시 부르면 배운 절과 활동도, 지난 해의 값을 간직한 채 이어 푼다.
-지난 해 바로 곁에서 찾기 시작하니 다음 해가 금방 나온다. 내 컴퓨터에서 8-퀸의 92개는
-mem 585만 개, 0.01초에 세고, 10-퀸의 724개는 mem 2억 5천만 개, 0.25초에 센다. 그래도
-해를 하나씩 세는 길이니, 해가 수백만 개로 늘면 해를 한꺼번에 세는 BDD를 따라갈 수 없다.
+With this approach we must call the solver once for every solution, and the remaining
+solutions get harder to find as the blocking clauses pile up. At first the |Solve| of this
+package built all of its data structures afresh on every call, forgetting everything that it had
+learned; then it took 20 billion mems, and 23 seconds, to count the 724 solutions for ten
+queens. Nowadays, if we add a clause and call |Solve| again, it continues from where it was:
+It has kept the learned clauses, the activity scores, and the values of the previous
+solution. The search starts right next to that solution, so the next one turns up quickly.
+On my computer the 92 solutions for eight queens are counted with 5.85 million mems in 0.01
+seconds, and the 724 solutions for ten queens with 250 million mems in 0.25 seconds. Still, we're
+counting the solutions one by one. When there are millions of them we can't keep up with
+BDDs, which count them all at once.
 
-@<해를 모두 센다@>=
+@<Count all the solutions@>=
 var total uint64
 solutions := 0
 for {
@@ -114,11 +123,11 @@ for {
 	if solutions++; solutions == 1 {
 		fmt.Print(board(s, x, *n))
 	}
-	@<찾은 해를 막는 절을 더한다@>
+	@<Add a clause that blocks the solution just found@>
 }
-fmt.Printf("%d-퀸의 해: %d개 (mem %d)\n", *n, solutions, total)
+fmt.Printf("%d queens: %d solutions (%d mems)\n", *n, solutions, total)
 
-@ @<찾은 해를 막는 절을...@>=
+@ @<Add a clause that blocks the solution just found@>=
 var block []sat.Lit
 for _, l := range x {
 	if s.Value(l) {
@@ -127,9 +136,9 @@ for _, l := range x {
 }
 s.AddClause(block...)
 
-@ 판을 그리는 문. 두 곳에서 부른다.
+@ |board| draws the board. It's called from two places.
 
-@<함수들@>=
+@<Functions@>=
 func board(s *sat.Solver, x []sat.Lit, n int) string {
 	var b strings.Builder
 	for i := 0; i < n; i++ {
@@ -145,9 +154,10 @@ func board(s *sat.Solver, x []sat.Lit, n int) string {
 	return b.String()
 }
 
-@ 솔버가 잘못을 돌려주면 알리고 끝낸다. 두 곳에서 부른다.
+@ If the solver returns an error, |check| reports it and quits. It too is called from two
+places.
 
-@<함수들@>=
+@<Functions@>=
 func check(err error) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -155,4 +165,4 @@ func check(err error) {
 	}
 }
 
-@* 색인.
+@* Index.
