@@ -1,4 +1,4 @@
-\input kotexgweb
+\datethis
 
 \def\title{CDCL}
 
@@ -8,46 +8,61 @@
 @s Lit int
 @s Solver int
 
-@* 들어가며.
-이 글은 커누스의 \.{SAT13}, 곧 {\sl TAOCP\/} 알고리즘~7.2.2.2C를 \GO/로 옮긴
-것이다. 옆집 \.{sat.gw}가 절을 받아 임시 표에 쌓아 두면, 이 글의 |Solve|가 그 표로
-진짜 자료 구조를 짓고 충돌에서 절을 배우며 푼다.
+@* Introduction.
+This is a \GO/ version of Knuth's \.{SAT13}, also known as Algorithm 7.2.2.2C of
+{\sl TAOCP}. The neighboring web \.{sat.gw} takes clauses and stores them in
+temporary tables; here |Solve| builds the real data structures from those tables,
+and solves the problem by learning clauses from conflicts.
 @^Knuth, Donald Ervin@>
 @^SAT13@>
 
-커누스는 \.{SAT13}을 E\'en과 S\"orensson의 MiniSat, Biere의 PicoSat을 본보기로
-삼아 썼다. 그 뼈대를 한 문단으로 줄이면 이렇다. 참으로 둔 리터럴들의 줄
-``트레일''을 늘여 간다. 어떤 절이 리터럴 하나만 빼고 모두 거짓이면 그 하나를
-참으로 강제하고(그 절이 그 리터럴의 ``까닭''이다), 강제할 것이 없으면 활동도가
-가장 높은 변수를 골라 결정한다. 어떤 절이 모두 거짓이 되면 충돌이다. 충돌한 절을
-트레일의 오른쪽부터 까닭들과 차례로 분해(resolution)하면 지금 수준의 리터럴이
-하나만 남은 절이 나온다. 그 절을 배우고, 그 절이 강제하는 수준까지 되돌아간다.
-빈 절을 배우면 만족할 수 없고, 모든 변수에 값이 붙으면 해를 찾은 것이다.
+Knuth's model for \.{SAT13} was E\'en and S\"orensson's MiniSat, together with
+Biere's PicoSAT. The main ideas fit into one paragraph. We extend a sequence of
+literals that are assumed to be true, called the {\it trail}. If all but one of
+the literals of some clause are false, we're {\it forced\/} to make the remaining
+one true, and the clause is called its {\it reason}. If nothing is forced, we make
+a {\it decision}, by choosing the variable whose activity score is greatest. If all
+the literals of some clause become false, there's a {\it conflict}. We resolve
+the conflicting clause with the reasons of its literals, working from right to
+left in the trail, until only one literal of the current level remains. That
+gives us a new clause, which we learn; then we go back to the level at which it
+forces something, and continue from there. If we learn the empty clause, the
+problem is unsatisfiable. If every variable has received a value, we've found a
+solution.
 
-@ 옮기는 원칙은 \.{sat.gw}에서 말한 대로 {\it mem 수가 원본과 똑같이 나오게\/}이다.
-그래서 이 글은 커누스의 절을 거의 하나씩 따라간다. 절의 이름도 되도록 원본의 뜻을
-살렸다. 원본을 곁에 두고 읽는 이는 커누스의 홈페이지에 있는 \.{sat13.w},
-곧 \.{https://www-cs-faculty.stanford.edu/\~knuth/programs/sat13.w}에서 같은
-자리를 쉽게 찾을 것이다.
+@ The rule of the port is the one stated in \.{sat.gw}: {\it The mem counts must
+come out exactly as they do in the original.} Hence this program follows Knuth's
+sections almost one by one, and I've used his names for them wherever I could.
+Readers who like to have the original at their side will find \.{sat13.w} on
+Knuth's home page, at
+\.{https://www-cs-faculty.stanford.edu/\~knuth/programs/sat13.w}; it should be
+easy to locate the corresponding places.
 
-커누스는 메모리에 한 번 닿을 때마다 매크로 |o|, |oo|, |ooo|로 mem을 센다. 여기서는
-그것을 |mems++|, |mems += 2|, |mems += 3|으로 적고, 되도록 그 접근이 일어나는 문장
-바로 앞, 같은 줄에 둔다. 원본이 조건식 안에서 쉼표 연산자로 세는 곳, 가령
-|if (o,isknown(l))|는 \GO/에 쉼표 연산자가 없으므로 |if| 바로 앞에서 센다.
-짧은 회로 평가 뒤에 숨은 셈은 |if|를 둘로 쪼개어 원본과 같은 때에만 세게 했다.
+Knuth counts his memory accesses with the macros |o|, |oo|, and |ooo|. They appear
+here as |mems++|, |mems += 2|, and |mems += 3|, just before the statement that
+makes the access, and on the same line if possible. The original also counts in
+the middle of a condition, with the comma operator, as in |if (o,isknown(l))|.
+\GO/ has no comma operator, so we count just before the |if|. When such a count is
+hidden behind a short-circuit evaluation, the |if| has been split in two, so that
+we count only when the original does.
 
-두 가지는 옮기지 않았다. 하나는 |verbose|로 켜는 진단 출력과 온전성 검사다. 이것들은
-mem을 세지 않으므로 빼도 수가 달라지지 않는다. 다른 하나는 파일로 해를 막는 절이나
-극성을 적고 읽는 선택들(\.x, \.L, \.z, \.Z)이다. 패키지에서는 다른 모양으로 내놓는
-편이 낫겠다고 생각해서 나중으로 미뤘다.
+Two things were left out. One is the diagnostic output that |verbose| turns on,
+together with the sanity checks. They don't count mems, so nothing changes without
+them. The other is the group of options that read or write files of
+solution-avoiding clauses, learned clauses for a restart, and polarities (\.x,
+\.L, \.z, \.Z). I thought that a package ought to offer such things in a different
+shape, so I've postponed them.
 
-배운 절을 적는 \.l과 그 문턱 \.K만은 옮겼다. 배운 절을 차례로 적어 두면 그것이
-곧 만족 불가능의 증서이기 때문이다(7.2.2.2절의 정리 G). 연습문제 7.2.2.2--282를
-검증하다가 보탰다.
+But the option \.l, which outputs the learned clauses, is here, and so is its
+threshold \.K, because the learned clauses, written down in order, are a
+certificate of unsatisfiability (Theorem~G in Section 7.2.2.2). I added them while
+I was checking exercise 7.2.2.2--282.
 
-거꾸로 원본에 없는 것도 둘 보탰다. 하나는 MiniSat식 가정 리터럴이고, 다른 하나는
-풀이 사이에 배운 절과 활동도를 간직하는 점진적 풀이다. 둘 다 끝의 두 별표 절에 모았다.
-가정 없이 처음 푸는 풀이는 이것들 때문에 mem이 하나도 달라지지 않는다.
+Conversely, two things have been added that the original doesn't have. One is
+MiniSat-style assumption literals. The other is incremental solving, where
+learned clauses and activity scores are kept between solves. Both are confined to
+two chapters near the end. They don't change a single mem when we solve for the
+first time without assumptions.
 
 @c
 package sat
@@ -65,23 +80,24 @@ import (
 	"github.com/sjnam/go-sgb/gbflip"
 )
 
-@<자료 구조@>
+@<Global declarations@>
 
-@<함수들@>
+@<Functions@>
 
-@* 겉모습.
-먼저 바깥에서 보이는 것들을 정해 둔다. 풀이의 답은 셋 가운데 하나다.
+@* The outside view.
+Let's begin with the things that are visible from outside. There are three
+possible answers.
 
-@<자료 구조@>=
+@<Global declarations@>=
 type Status int
 
 const (
-	Unknown Status = iota // 답을 내지 못했다
-	Sat                   // 만족할 수 있다
-	Unsat                 // 만족할 수 없다
+	Unknown Status = iota // no answer was found
+	Sat                   // satisfiable
+	Unsat                 // unsatisfiable
 )
 
-@ @<함수들@>=
+@ @<Functions@>=
 func (st Status) String() string {
 	switch st {
 	case Sat:
@@ -92,45 +108,46 @@ func (st Status) String() string {
 	return "UNKNOWN"
 }
 
-@ 답을 내지 못하는 까닭은 넷이다. 커누스의 \.T 선택으로 정한 mem 한도에 이르렀거나,
-\.D 선택으로 정한 배운 절의 수(``doomsday'')에 이르렀거나, |mem| 배열이
-모자라거나, 부른 쪽이 |context|를 거두었을 때다. 마지막 것은 |ctx.Err()|를 그대로
-돌려준다.
+@ There are four ways to come away without an answer: We may reach the limit on
+mems, which is Knuth's option \.T; we may reach the limit on learned clauses
+(``doomsday''), his option \.D; the |mem| array may be too small; or the caller may
+have cancelled the |context|. In the last case we return |ctx.Err()| as it is.
 
-@<자료 구조@>=
+@<Global declarations@>=
 var (
-	ErrTimeout  = errors.New("sat: mem 한도에 이르렀다")
-	ErrDoomsday = errors.New("sat: 배운 절의 수가 doomsday에 이르렀다")
-	ErrMemory   = errors.New("sat: mem 배열이 모자란다")
+	ErrTimeout  = errors.New("sat: mem limit reached")
+	ErrDoomsday = errors.New("sat: learned clauses have reached doomsday")
+	ErrMemory   = errors.New("sat: the mem array is too small")
 )
 
-@ 매개변수들은 커누스가 명령 줄 선택으로 받던 것들이다. 주석의 글자는 원본의 선택
-글자이고, 괄호 안은 기본값이다. 실수 매개변수를 |float32|로 둔 것은 원본이
-\KW{float}로 두기 때문이다. 원본은 이 값들을 \KW{double}과 섞어 계산하는데, 같은
-비트가 나오게 하려면 먼저 같은 정밀도로 반올림되어 있어야 한다.
+@ The parameters are what Knuth specifies on the command line. Each comment gives
+the letter of the original option, and its default value in parentheses. The
+real-valued parameters are |float32| because they are \KW{float} in the original.
+Knuth mixes them with \KW{double} values in his calculations; if we want to get the
+same bits, the parameters must first have been rounded to the same precision.
 
-@<자료 구조@>=
+@<Global declarations@>=
 type Params struct {
-	Seed               int     // \.s: 난수 씨앗 (0)
-	MemLog             int     // \.m: |mem| 칸 수의 이진 로그 (26)
-	TrivialLimit       int     // \.t: 자명한 절로 바꾸는 문턱 (10)
-	Warmups            int     // \.w: 다시 시작한 뒤의 전체 달리기 수 (0)
-	RecycleBump        uint64  // \.j: 첫 재활용까지의 충돌 수 (1000)
-	RecycleInc         uint64  // \.J: 재활용 간격이 느는 양 (500)
-	RestartPsiFraction float32 // \.f: 다시 시작하는 agility 문턱 (0.05)
-	Alpha              float32 // \.a: 절 점수에서 거짓 수준의 무게 (0.4)
-	VarRho             float32 // \.r: 변수 활동도의 감쇠 (0.9)
-	ClauseRho          float32 // \.R: 절 활동도의 감쇠 (0.9995)
-	RandProb           float32 // \.p: 결정 변수를 무작위로 고를 확률 (0.02)
-	TrueProb           float32 // \.P: 처음 값을 참으로 둘 확률 (0.5)
-	Timeout            uint64  // \.T: mem 한도
-	Doomsday           uint64  // \.D: 배운 절 수의 한도
-	LearnSave          int     // \.K: 증서에 적을 절 길이의 문턱 (10000)
+	Seed               int     // \.s: seed for random numbers (0)
+	MemLog             int     // \.m: binary log of the maximum size of |mem| (26)
+	TrivialLimit       int     // \.t: threshold for substituting trivial clauses (10)
+	Warmups            int     // \.w: the number of full runs after a restart (0)
+	RecycleBump        uint64  // \.j: conflicts before the first recycling (1000)
+	RecycleInc         uint64  // \.J: increase in conflicts between recyclings (500)
+	RestartPsiFraction float32 // \.f: agility threshold for restarts (0.05)
+	Alpha              float32 // \.a: weight of unsatisfied levels in clause scores (0.4)
+	VarRho             float32 // \.r: damping factor for variable activity (0.9)
+	ClauseRho          float32 // \.R: damping factor for clause activity (0.9995)
+	RandProb           float32 // \.p: probability of choosing at random (0.02)
+	TrueProb           float32 // \.P: probability of starting true (0.5)
+	Timeout            uint64  // \.T: give up after this many mems
+	Doomsday           uint64  // \.D: give up after learning this many clauses
+	LearnSave          int     // \.K: longest clause to write in a certificate (10000)
 }
 
-@ \.{sat.gw}의 |New|는 솔버를 이 기본값으로 채운다.
+@ The function |New| of \.{sat.gw} gives these default values to a solver.
 
-@<자료 구조@>=
+@<Global declarations@>=
 var defaultParams = Params{
 	MemLog:             26,
 	TrivialLimit:       10,
@@ -147,33 +164,33 @@ var defaultParams = Params{
 	LearnSave:          10000,
 }
 
-@ 커누스식 선택 하나, 가령 \.{s3}이나 \.{a0.1}을 매개변수에 반영하는 문. 명령 줄
-프로그램과 시험이 함께 쓴다. 결과에 영향이 없는 선택(\.v, \.c, \.H, \.h, \.b,
-\.d)은 받아 두기만 한다. 원본의 명령을 부르던 스크립트를 그대로 쓸 수 있게 하려는
-것이다.
+@ |Set| applies one option in Knuth's style, such as \.{s3} or \.{a0.1}, to the
+parameters. Command-line programs use it, and so do the tests. Options that have no
+effect on the result (\.v, \.c, \.H, \.h, \.b, \.d) are accepted and ignored, so that
+scripts written for the original program will still work.
 
-@<함수들@>=
+@<Functions@>=
 func (p *Params) Set(opt string) error {
 	if opt == "" {
-		return errors.New("sat: 빈 선택")
+		return errors.New("sat: empty option")
 	}
 	arg := opt[1:]
 	var err error
 	switch opt[0] {
-	@<정수 선택을 읽는다@>
-	@<실수 선택을 읽는다@>
+	@<Read an integer option@>
+	@<Read a real-valued option@>
 	case 'v', 'c', 'H', 'h', 'b', 'd':
 		_, err = strconv.ParseInt(arg, 10, 64)
 	default:
-		return fmt.Errorf("sat: 모르거나 지원하지 않는 선택 %q", opt)
+		return fmt.Errorf("sat: unknown or unsupported option %q", opt)
 	}
 	if err != nil {
-		return fmt.Errorf("sat: 선택 %q: %v", opt, err)
+		return fmt.Errorf("sat: option %q: %v", opt, err)
 	}
 	return nil
 }
 
-@ @<정수 선택을 읽는다@>=
+@ @<Read an integer option@>=
 case 's':
 	p.Seed, err = strconv.Atoi(arg)
 case 'm':
@@ -193,10 +210,11 @@ case 'D':
 case 'K':
 	p.LearnSave, err = strconv.Atoi(arg)
 
-@ 원본은 |sscanf|의 \.{\%f}로 \KW{float} 변수에 곧바로 읽는다. |strconv.ParseFloat|에
-32를 주면 똑같이 가장 가까운 |float32|로 반올림한다.
+@ The original uses |sscanf| with \.{\%f} to read directly into a \KW{float}
+variable. If we give 32 to |strconv.ParseFloat|, it rounds in the same way to the
+nearest |float32|.
 
-@<실수 선택을 읽는다@>=
+@<Read a real-valued option@>=
 case 'f', 'a', 'r', 'R', 'p', 'P':
 	var x float64
 	x, err = strconv.ParseFloat(arg, 32)
@@ -215,32 +233,34 @@ case 'f', 'a', 'r', 'R', 'p', 'P':
 		p.TrueProb = float32(x)
 	}
 
-@ 풀이가 끝나면 원본이 작별 인사로 찍던 수들을 모아 둔다. 준비에 든 mem(|IMems|)과
-푸는 데 든 mem(|Mems|)을 따로 센다. 원본처럼 입력을 읽는 데 든 것은 어느 쪽에도
-넣지 않는다.
+@ After solving, we have the numbers that the original prints in its farewell
+message. The mems for setting things up (|IMems|) and the mems for solving (|Mems|)
+are counted separately. As in the original, neither of them includes the cost of
+reading the input.
 
-@<자료 구조@>=
+@<Global declarations@>=
 type Stats struct {
-	IMems, Mems     uint64  // 준비와 풀이에 든 mem
-	Bytes           uint64  // 주 자료 구조의 바이트 수 (원본의 크기로 셈)
-	Nodes           uint64  // 결정한 횟수
-	Learned         uint64  // 배운 절의 수
-	CellsPrelearned float64 // 줄이기 전 배운 절들의 길이 합
-	CellsLearned    float64 // 줄인 뒤의 길이 합
-	MemCells        int     // |mem|에서 쓴 칸 수의 최댓값
-	Trivials        uint64  // 자명한 절로 바꾼 수
-	Discards        uint64  // 곧바로 버린 배운 절의 수
-	Subsumptions    uint64  // 즉석에서 포섭한 절의 수
-	Restarts        uint64  // 실제로 다시 시작한 수
+	IMems, Mems     uint64  // mems for setting up, and for solving
+	Bytes           uint64  // memory used by the main data structures (as in the original)
+	Nodes           uint64  // the number of decisions
+	Learned         uint64  // the number of clauses learned
+	CellsPrelearned float64 // their total length, before simplification
+	CellsLearned    float64 // and after simplification
+	MemCells        int     // how much of |mem| has ever held data?
+	Trivials        uint64  // the number of intentionally trivial clauses
+	Discards        uint64  // learned clauses that were quickly discarded
+	Subsumptions    uint64  // clauses subsumed on-the-fly
+	Restarts        uint64  // the number of actual restarts
 }
 
-@ @<함수들@>=
+@ @<Functions@>=
 func (s *Solver) Stats() Stats { return s.stats }
 
-@ 통계를 원본의 작별 인사와 한 글자도 다르지 않게 적는 문. 원본과 나란히 돌려
-견줄 때 쓴다.
+@ This function formats the statistics exactly like the original's farewell
+message, character for character. It's useful when the two programs are run side by
+side.
 
-@<함수들@>=
+@<Functions@>=
 func (st Stats) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Altogether %d+%d mems, %d bytes, %d node%s,",
@@ -251,11 +271,11 @@ func (st Stats) String() string {
 			st.CellsLearned/float64(st.Learned))
 	}
 	fmt.Fprintf(&b, ", %d memcells.", st.MemCells)
-	@<덧붙이는 통계 줄들을 적는다@>
+	@<Append the additional lines of statistics@>
 	return b.String()
 }
 
-@ @<덧붙이는 통계 줄들을 적는다@>=
+@ @<Append the additional lines of statistics@>=
 if st.Trivials != 0 {
 	fmt.Fprintf(&b, "\n(%d learned clause%s trivial.)", st.Trivials, plural(st.Trivials, " was", "s were"))
 }
@@ -268,9 +288,10 @@ if st.Subsumptions != 0 {
 }
 fmt.Fprintf(&b, "\n(%d restart%s.)", st.Restarts, plural(st.Restarts, "", "s"))
 
-@ 영어의 단수와 복수를 가르는 문. 여러 곳에서 부른다.
+@ Here's a routine that distinguishes singular from plural. It's called in many
+places.
 
-@<함수들@>=
+@<Functions@>=
 func plural(n uint64, one, many string) string {
 	if n == 1 {
 		return one
@@ -278,49 +299,55 @@ func plural(n uint64, one, many string) string {
 	return many
 }
 
-@ 해를 찾았으면 두 가지로 알려 준다. |Model|은 참인 리터럴들을 원본이 찍는 차례,
-곧 트레일의 차례로 준다. |Value|는 리터럴 하나가 해에서 참인지 알려 준다.
+@ If we've found a solution, there are two ways to look at it. |Model| gives the
+true literals in the order that the original prints them, namely in the order of
+the trail. |Value| tells whether a particular literal is true in the solution.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) Model() []Lit { return slices.Clone(s.model) }
 
 func (s *Solver) Value(l Lit) bool {
 	if s.truth == nil {
-		panic("sat: 찾은 해가 없다")
+		panic("sat: no solution has been found")
 	}
 	return s.truth[l.Var()] != l.IsNeg()
 }
 
-@ 배운 절을 적어 둘 곳을 정하는 문. 원본이 선택 \.l로 파일을 열던 자리다. 만족할 수
-없는 문제를 풀고 나면 적힌 절들이 차례대로 증서가 된다: 절마다, 그 앞의 절들과 원래
-절들에 그 절의 리터럴을 모두 거짓으로 두면 단위 전파만으로 충돌이 난다. |nil|을 주면
-다시 끈다.
+@ |SetProof| says where the learned clauses should be written. (The original opens
+a file here, when it sees the option \.l.) After an unsatisfiable problem has been
+solved, those clauses, in order, are a certificate: For each of them, if we make all
+its literals false, then unit propagation alone will reach a conflict, using the
+original clauses and the clauses that came before. The argument |nil| turns this
+feature off again.
 
-적는 꼴은 원본과 같다. 한 줄에 절 하나, 리터럴 앞마다 빈칸이 하나. 즉석 포섭으로
-짧아진 절은 줄머리에 빈칸을 하나 더 두어 알아볼 수 있게 한다. 길이가 |LearnSave|를
-넘는 절은 적지 않는다.
+The format is that of the original, one clause per line, with a space before each
+literal. A clause that has been shortened by on-the-fly subsumption gets an extra
+space at the beginning of its line, so that we can recognize it. Clauses longer
+than |LearnSave| are not written.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) SetProof(w io.Writer) { s.proof = w }
 
-@ 결정을 내리기 직전마다, 곧 커누스의 단계 C5마다 지금까지의 트레일을 넘겨받는 문.
-원본에서 선택 \.v의 |show_choices|가 수준과 결정 리터럴을 찍던 자리인데, 여기서는
-트레일 전체를 넘긴다. 그 자리의 트레일은 전파가 끝난 부분 배정이고, 연습문제
-7.2.2.2--363(a)는 그것이 늘 ``안정''하다고---곧 단위 전파로 더 늘릴 수 없다고---말한다.
-원본의 온전성 검사 |sanity|도 그것까지는 보지 않으므로, 확인하려면 바깥에서 들여다볼
-수밖에 없다. 연습문제 363을 검증하다가 보탰다.
+@ |SetTrace| specifies a function that will receive the trail just before each
+decision, that is, at every step~C5. At this point the original's |show_choices|
+option (part of \.v) shows the level and the decision literal; we hand over the
+entire trail instead. The trail at step~C5 is a partial assignment for which
+propagation is complete; exercise 7.2.2.2--363(a) says that it's always
+``stable,'' meaning that it can't be extended by unit propagation. Not even the
+original's |sanity| routine checks that, so the only way to verify it is to look in
+from outside. I added this function while I was checking exercise 363.
 
-넘기는 |level|은 트레일에 담긴 배정의 수준이지, 곧 열릴 새 수준이 아니다. |nil|을
-주면 다시 끈다. 이 문도 |SetProof|처럼 mem을 세지 않으므로 원본과의 셈에 끼어들지
-않는다.
+The |level| we pass is the level of the assignments in the trail, not of the new
+level that's about to begin. The argument |nil| turns the feature off. Like
+|SetProof|, this function costs no mems, so it doesn't interfere with the counts.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) SetTrace(f func(level int, trail []Lit)) { s.trace = f }
 
-@ 증서에 절 하나를 적는 문. |mem| 안에 놓인 대로의 리터럴들을 받는다. 원본의
-|fprintf|가 그렇듯 이 문은 mem을 세지 않는다.
+@ |writeProof| writes one clause of the certificate, given its literals as they
+appear in |mem|. Like the original's |fprintf|, it costs no mems.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) writeProof(lits []uint32, subsumer bool) {
 	var b strings.Builder
 	if subsumer {
@@ -334,65 +361,71 @@ func (s *Solver) writeProof(lits []uint32, subsumer bool) {
 	io.WriteString(s.proof, b.String())
 }
 
-@* 풀이의 뼈대.
-이제 |Solve|를 쓴다. 원본에서 가장 먼저 부딪히는 것은 |goto|다. \.{SAT13}의 |main|은
-레이블 스무 개 남짓 사이를 |goto|로 오간다. \GO/에도 |goto|가 있지만 제약이
-둘 있다. 블록 {\it 안으로\/} 뛰어들 수 없고, 변수 선언을 건너뛸 수 없다.
+@* The skeleton of the solver.
+Now we write |Solve|. The first thing that confronts us in the original is the
+|goto|: The |main| program of \.{SAT13} travels among some twenty labels. \GO/ has
+|goto| too, but with two restrictions. We can't jump {\it into\/} a block, and we
+can't jump over the declaration of a variable.
 
-두 번째 제약은 쉽게 풀린다. 커누스는 레지스터 변수 |h|, |j|, |k|, |l|, \dots를
-|main| 머리에 한꺼번에 선언하고 전역 변수는 파일 머리에 둔다. 나는 그 둘을 모두
-|Solve|의 머리에 지역 변수로 선언한다. 그러면 함수 몸통 어디에도 새 선언이 없다.
-전역 변수를 지역 변수로 옮기니 솔버 여럿이 동시에 돌아도 서로 밟지 않는다는 덤도
-생긴다.
+The second restriction is easily met. Knuth declares his register variables |h|,
+|j|, |k|, |l|, \dots\ all together at the beginning of |main|, and he puts the
+global variables at the beginning of the file. I declare all of them as local
+variables at the beginning of |Solve|, and then there are no new declarations
+anywhere in the body of the function. Making the globals local also has a bonus:
+Many solvers can run at once without stepping on each other's toes.
 
-첫 번째 제약은 레이블을 함수 몸통의 맨 바깥에 두면 풀린다. 안쪽 블록에서 바깥
-레이블로 뛰쳐나가는 것은 괜찮기 때문이다. 원본에서 블록 안에 숨어 있던 레이블
-넷(|prep_clause|, |store_clause|, |its_true|, |test1|)은 그 자리에 가서
-하나씩 펴 놓았다. 원본에 있지만 아무도 뛰어가지 않는 레이블(|square_one|,
-|newlevel|, |launch|)은 \GO/에서 잘못이 되므로 뺐다.
+The first restriction is met by placing the labels at the outermost level of the
+function body, because it's all right to jump out of an inner block to a label
+outside. Four labels of the original were hidden inside blocks (|prep_clause|,
+|store_clause|, |its_true|, and |test1|); I've unfolded them, one at a time, in the
+places where they occur. Labels of the original to which nobody jumps
+(|square_one|, |newlevel|, |launch|) are errors in \GO/, so they're gone.
 
-뼈대에는 원본에 없는 갈래도 있다. 가정 리터럴을 받아 거짓인 가정을 만나면 |failed|로
-가고, 지난 풀이의 상태가 있으면 짓는 대신 그것을 이어 쓴다. 이 둘은 뒤의 별표 절
-``가정 리터럴''과 ``풀이 사이에 간직하기''에서 설명한다.
+The skeleton also has branches that aren't in the original. We accept assumption
+literals, and go to |failed| when we meet an assumption that's false. If there's a
+state from a previous solve, we continue with it instead of building a new one.
+These two are explained in later chapters, ``Assumption literals'' and ``From one
+solve to the next.''
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) Solve(ctx context.Context, assumptions ...Lit) (Status, error) {
-	@<|Solve|의 지역 변수@>
-	@<가정 리터럴들을 확인한다@>
-	@<전처리 결과나 빈 절이 있으면 곧바로 답한다@>
-	@<매개변수를 검사한다@>
+	@<Local variables of |Solve|@>
+	@<Check the assumption literals@>
+	@<Answer at once if we've preprocessed or have an empty clause@>
+	@<Check the parameters@>
 	if s.state != nil && s.state.key == key {
-		@<간직한 상태로 풀이를 준비한다@>
+		@<Prepare to solve from the state that we kept@>
 	} else {
-		@<난수 발생기를 맞춘다@>
-		@<주 자료 구조를 짓는다@>
+		@<Synchronize the random number generator@>
+		@<Set up the main data structures@>
 		imems, mems = mems, 0
-		@<초기화를 마친다@>
+		@<Finish the initialization@>
 	}
-	@<문제를 푼다@>
+	@<Solve the problem@>
 unsat:
 	status, unsatisfiable = Unsat, true
 	goto allDone
 failed:
-	@<실패한 가정 |l|에 책임이 있는 가정들을 모은다@>
+	@<Find the assumptions responsible for the failure of |l|@>
 	status = Unsat
 	goto allDone
 satisfied:
 	status = Sat
-	@<찾은 해를 적어 둔다@>
+	@<Record the solution found@>
 allDone:
-	@<통계를 적어 둔다@>
-	@<풀이의 상태를 간직한다@>
+	@<Record the statistics@>
+	@<Keep the state of the solver@>
 	return status, err
 }
 
-@ 전처리 결과가 있으면 줄인 절을 푸는 \.{simplify.gw}의 문으로 넘긴다. 빈 절을 받았으면
-풀 것도 없다.
+@ If there's a preprocessed result, we turn the job over to the routine of
+\.{simplify.gw} that solves the reduced clauses. If we've been given an empty
+clause, there's nothing to solve.
 
-@<전처리 결과나 빈 절이...@>=
+@<Answer at once if we've preprocessed or have an empty clause@>=
 if s.pre != nil {
 	if len(assumptions) != 0 {
-		return Unknown, errors.New("sat: 전처리한 솔버에는 가정을 줄 수 없다")
+		return Unknown, errors.New("sat: a preprocessed solver takes no assumptions")
 	}
 	return s.solvePreprocessed(ctx)
 }
@@ -401,12 +434,14 @@ if s.empty {
 	return Unsat, nil
 }
 
-@ 커누스의 레지스터 변수들. 원본의 |s|는 받는 쪽 이름 |s|와 부딪히므로, 절의 크기로
-쓸 때는 |sz|, 도장 값으로 쓸 때는 |st|로 나눴다. 그 밖에는 원본의 이름 그대로다.
-원본의 |int|와 |uint|는 모두 \GO/의 |int|(64비트)로 옮겼다. 원본이 32비트
-넘침에 기대는 곳은 |agility| 하나뿐이라, 그것만 |uint32|로 둔다.
+@ Here are Knuth's register variables. His |s| would collide with |s|, the name of
+our receiver; therefore it has become |sz| when it's the size of a clause, and |st|
+when it's the value of a stamp. The other names are the same. Every |int| and every
+|uint| of the original has become an |int| of \GO/, which has 64 bits. The only
+place where the original depends on 32-bit overflow is |agility|, so that one
+alone is a |uint32|.
 
-@<|Solve|의 지역 변수@>=
+@<Local variables of |Solve|@>=
 var (
 	h, hp, i, j, jj, k, kk int
 	l, ll, lll, p, q, r    int
@@ -415,46 +450,49 @@ var (
 	au, av                 float64
 )
 
-@ @<|Solve|의 지역 변수@>=
+@ @<Local variables of |Solve|@>=
 var (
 	status                    Status
 	err                       error
-	par                       Params      // 매개변수의 사본
-	rng                       *gbflip.RNG // 원본의 |gb_flip|과 같은 난수열
-	vars, clauses, cells      int         // 변수, 절, 리터럴의 수
+	par                       Params      // a copy of the parameters
+	rng                       *gbflip.RNG // the same random numbers as the original's |gb_flip|
+	vars, clauses, cells      int         // how many variables, clauses, and literals?
 	imems, mems, bytes, nodes uint64
 )
 
-@ 원본은 매개변수가 범위를 벗어나면 사용법을 찍고 끝낸다. |key|는 뒤에서 간직한
-상태를 이어 쓸 수 있는지 가를 때 쓴다.
+@ The original prints a usage message and quits if a parameter is out of range. The
+|key| will be used later, when we decide whether a state that we've kept can be used
+again.
 
-@<매개변수를 검사한다@>=
+@<Check the parameters@>=
 par = s.Params
 if par.MemLog < 2 || par.MemLog > 31 || par.TrivialLimit <= 0 || par.Alpha < 0 ||
 	par.Alpha > 1 || par.RandProb < 0 || par.TrueProb < 0 || par.VarRho <= 0 ||
 	par.ClauseRho <= 0 {
-	return Unknown, errors.New("sat: 매개변수가 범위를 벗어났다")
+	return Unknown, errors.New("sat: parameter out of range")
 }
 key = par
 key.Timeout, key.Doomsday = 0, 0
 
-@ 난수 발생기는 원본과 같은 자리에서 시작해야 한다. 원본은 입력을 읽기 전에
-|gb_init_rand|로 씨앗을 뿌리고, 해시 함수에 쓸 난수 표 |hash_bits[92..1][0..7]|을
-채우느라 난수를 $92\times8=736$개 먼저 뽑는다. 우리 읽개는 해시 표가 필요 없지만
-그 736개는 버려야 한다. 그래야 뒤의 무작위 선택들이 원본과 같아진다. Stanford
-GraphBase의 |gb_flip|은 \.{github.com/sjnam/go-sgb/gbflip}으로 이미 옮겨 두었다.
+@ Our random number generator has to start from the same place as the original's.
+Before reading the input, the original plants the seed with |gb_init_rand|, and
+then draws $92\times8=736$ random numbers to fill |hash_bits[92..1][0..7]|, a table
+for its hash function. Our readers need no hash table, but we must discard those
+736 numbers; otherwise the random choices that come later wouldn't agree. I had
+already ported the |gb_flip| module of the Stanford GraphBase, as
+\.{github.com/sjnam/go-sgb/gbflip}.
 
-@<난수 발생기를 맞춘다@>=
+@<Synchronize the random number generator@>=
 vars, clauses, cells = s.NumVars(), s.clauses, len(s.cells)
 rng = gbflip.New(int64(par.Seed))
 for k = 0; k < 736; k++ {
 	rng.Next()
 }
 
-@ 원본은 해를 찾으면 트레일의 리터럴을 차례로 찍는데, 찍으면서 mem을 하나씩 센다.
-그러니 우리도 센다.
+@ When the original finds a solution, it prints the literals of the trail, and
+counts a mem for each of them. So we count them too.
 
-@<찾은 해를 적어 둔다@>=
+@<Record the solution found@>=
 s.model = make([]Lit, vars)
 s.truth = make([]bool, vars+1)
 for k = 0; k < vars; k++ {
@@ -462,7 +500,7 @@ for k = 0; k < vars; k++ {
 	s.truth[trail[k]>>1] = trail[k]&1 == 0
 }
 
-@ @<통계를 적어 둔다@>=
+@ @<Record the statistics@>=
 if status != Sat {
 	s.model, s.truth = nil, nil
 }
@@ -471,112 +509,124 @@ s.stats = Stats{IMems: imems, Mems: mems, Bytes: bytes, Nodes: nodes,
 	MemCells: maxCellsUsed, Trivials: trivials, Discards: discards,
 	Subsumptions: subsumptions, Restarts: actualRestarts}
 
-@* 자료 구조.
-원본이 쓰는 자료 구조를 하나씩 들여다본다. 가장 큰 것은 32비트 칸들의 배열 |mem|이다.
-길이가 3 이상인 입력 절과 배운 절이 모두 여기 산다. 절 |c|의 리터럴은 |mem[c]|,
-|mem[c+1]|, \dots이고, 앞의 둘이 그 절을 ``감시''한다. 절 앞에는 머리 칸들이 붙는다.
+@* Data structures.
+Let's look at the original's data structures one by one. The biggest is |mem|, an
+array of 32-bit cells. All the input clauses of length 3 or more live there, and so
+do all the learned clauses. The literals of clause~|c| are |mem[c]|, |mem[c+1]|,
+\dots, and the first two of them are ``watching''~|c|. They're preceded by a few
+cells of preamble.
 $$\vbox{\halign{\quad\hfil#&\quad#\hfil\cr
-|mem[c-1]|&절의 크기 |size(c)|\cr
-|mem[c-2]|&첫째 감시 리터럴의 목록에서 다음 절 |link0(c)|\cr
-|mem[c-3]|&둘째 감시 리터럴의 목록에서 다음 절 |link1(c)|\cr
-|mem[c-4]|&배운 절에만: 재활용 점수 |range(c)|\cr
-|mem[c-5]|&배운 절에만: 활동도 |activ(c)|, |float32|의 비트 그대로\cr}}$$
-원본의 이 매크로들은 \GO/에 없으므로 코드에서는 |mem[c-1]|처럼 첨자를 그대로 쓴다.
-감시 목록을 절 머리의 연결로 엮는 방법은 PicoSat에서 왔다. 커누스는 요즘 솔버들이
-쓰는 ``막는 리터럴''(blocking literal) 대신 이 방법을 고집한다고 적었다. 동적인
-배열 할당이 필요 없고 메모리 접근도 적기 때문이다.
+|mem[c-1]|&|size(c)|, the size of the clause\cr
+|mem[c-2]|&|link0(c)|, the next clause watched by the first literal\cr
+|mem[c-3]|&|link1(c)|, the next clause watched by the second literal\cr
+|mem[c-4]|&learned clauses only: |range(c)|, the score for recycling\cr
+|mem[c-5]|&learned clauses only: |activ(c)|, the activity, as the bits of a
+|float32|\cr}}$$
+\GO/ doesn't have macros like these, so our programs use subscripts like |mem[c-1]|
+directly. The idea of linking the watch lists through the preambles comes from
+PicoSAT. Nowadays the fastest solvers use ``blocking literals''; but Knuth says
+that he's sticking to linked lists, because they don't need dynamic allocation of
+arrays, and because they use fewer memory accesses.
 @^Biere, Armin@>
 
-입력 절들이 |mem|의 앞쪽 |clauseExtra| 이상 |minLearned| 미만을 차지하고, 배운
-절은 |firstLearned|부터 |maxLearned| 앞까지 쌓인다. 절에서 영영 거짓이 된
-리터럴을 지울 때는 그 칸에 |signBit|를 더해 절 끝으로 옮기고 크기를 줄인다. 그러니
-지워진 리터럴이 아닌 칸에는 부호 비트가 없어야 하고, 마지막 절 뒤에는 0인 칸이 하나
-있어야 한다. 그래야 끝의 쓰레기를 지워진 리터럴로 착각하지 않는다.
+The input clauses occupy the part of |mem| from |clauseExtra| up to, but not
+including, |minLearned|. Learned clauses go from |firstLearned| up to |maxLearned|.
+When we delete a literal of a clause, because it's permanently false, we add
+|signBit| to its cell, swap it to the end of the clause, and decrease the size.
+Therefore no other cell may have its sign bit set; and the final clause should be
+followed by a zero cell, so that garbage at the end isn't confused with a deleted
+literal.
 
-@<자료 구조@>=
+@<Global declarations@>=
 const (
-	clauseExtra       = 3          // 모든 절의 머리 칸 수
-	learnedSupplement = 2          // 배운 절에 더 붙는 머리 칸 수
-	learnedExtra      = 5          // 배운 절의 머리 칸 수
-	signBit           = 0x80000000 // 지워진 리터럴의 표
-	unset             = 0xffffffff // 값이 없는 변수의 |value|
+	clauseExtra       = 3          // every clause has a 3-cell preamble
+	learnedSupplement = 2          // learned clauses have this many more
+	learnedExtra      = 5          // preamble length of a learned clause
+	signBit           = 0x80000000 // marks a deleted literal
+	unset             = 0xffffffff // |value| when the variable hasn't been assigned
 )
 
-@ @<|Solve|의 지역 변수@>=
+@ @<Local variables of |Solve|@>=
 var (
-	mem                      []uint32 // 절들의 큰 배열
-	memsize                  int      // |mem|이 자랄 수 있는 한도
-	minLearned, firstLearned int      // 입력 절과 배운 절의 경계
-	maxLearned               int      // |mem|에서 아직 쓰지 않은 첫 자리
-	maxCellsUsed             int      // |mem|에서 쓴 칸 수의 최댓값
-	maxLit                   int      // 가장 큰 리터럴
+	mem                      []uint32 // master array of clause data
+	memsize                  int      // the limit to which |mem| can grow
+	minLearned, firstLearned int      // boundary between original and learned clauses
+	maxLearned               int      // the first unused position of |mem|
+	maxCellsUsed             int      // how much of |mem| has ever held data?
+	maxLit                   int      // the largest legal literal
 )
 
-@ 이진 절 $u\lor v$는 |mem|에 두지 않는다. $\bar u$의 목록에 $v$를, $\bar v$의
-목록에 $u$를 넣은 ``이진 함의'' 배열 |bmem|에 한 번 적어 두면 끝이다. 강제는 대부분
-이진 절에서 일어나므로 이 길이 빨라야 한다. 풀다가 배운 이진 절은 |mem|에 보통의
-절로 들어간다.
+@ A binary clause $u\lor v$ isn't kept in |mem|. Instead we put $v$ into a list
+associated with $\bar u$, and $u$ into a list associated with $\bar v$; these lists
+of ``binary implications,'' in the array |bmem|, are made once and for all. Most
+of the forcing is done by binary clauses, so this path has to be fast. Binary
+clauses that are learned later go into |mem| like any other clause.
 
-리터럴마다 두는 것은 |lmem|에 있다. 그 리터럴을 참으로 만든 까닭 |reason|(이진
-절이면 음수, 결정이면 0), 그 리터럴이 감시하는 첫 절 |watch|, 그리고 |bmem|에서
-이진 함의가 놓인 구간이다. 변수마다 두는 것은 |vmem|에 있다. 활동도, 값, 트레일에서의
-자리, 힙에서의 자리, 옛 값, 도장이다.
+The data for each literal is in |lmem|. There's the |reason| why it became true
+(negative for a binary clause, and 0 for a decision); there's |watch|, the first
+clause that it watches; and there are the boundaries of its binary implications
+in |bmem|. The data for each variable is in |vmem|: its activity, its value, its
+position in the trail, its position in the heap, its old value, and its stamp.
 
-값 |value|는 수준까지 담는다. 변수가 수준~$d$에서 리터럴 $l$로 참이 되면 |value|는
-$2d+(l\bmod2)$다. 그러니 |value^l|의 맨 아래 비트가 1이면 리터럴 |l|은 거짓이고,
-|value&^1|은 수준의 두 배다. 원본은 수준을 늘 두 배로 들고 다닌다(|llevel|).
+The |value| of a variable includes its level. If a variable was set on level~$d$,
+by making the literal~$l$ true, its |value| is $2d+(l\bmod2)$. Hence |l| is false if
+the lowest bit of |value^l| is~1, and |value&^1| is twice the level. The original
+always works with twice the level; that's why its variable is called |llevel|.
 
-@<자료 구조@>=
+@<Global declarations@>=
 type literal struct {
-	reason    int // 까닭: 절 번호, 이진 절이면 $-$(참인 리터럴), 결정이면 0
-	watch     int // 이 리터럴이 감시하는 첫 절
-	bimpStart int // |bmem|에서 이진 함의가 시작하는 곳
-	bimpEnd   int // 끝나는 곳 (없으면 0)
+	reason    int // clause number, or minus a true literal if binary, or 0 if decision
+	watch     int // the first clause that this literal watches
+	bimpStart int // where binary implications begin in |bmem|
+	bimpEnd   int // just after where they end (or 0 if there aren't any)
 }
 
 type variable struct {
-	activity float64 // 활동도
-	value    int     // $2\times$수준$+$부호, 값이 없으면 |unset|
-	tloc     int     // 트레일에서의 자리
-	hloc     int     // 힙에서의 자리, 힙에 없으면 $-1$
-	oldval   int     // 지난번 값 (``위상 저장'')
-	stamp    int     // 충돌 분석에 쓰는 도장
+	activity float64 // activity score
+	value    int     // $2\times$level${}+{}$sign, or |unset|
+	tloc     int     // position in the trail
+	hloc     int     // position in the heap, or $-1$ if not there
+	oldval   int     // the previous value (``phase saving'')
+	stamp    int     // used when analyzing conflicts
 }
 
-@ 원본의 구조체는 변수 하나에 40바이트, 리터럴 하나에 16바이트다. \GO/의 것은 그보다
-크지만, |Bytes| 통계는 원본의 크기로 센다. 원본과 견주려는 수이기 때문이다.
+@ In the original, a variable occupies 40 bytes and a literal 16 bytes. Our
+structures are bigger, but the |Bytes| statistic is computed with the sizes of the
+original, because it's meant to be compared with the original.
 
-@<|Solve|의 지역 변수@>=
+@<Local variables of |Solve|@>=
 var (
-	bmem    []uint32   // 이진 함의
-	lmem    []literal  // 리터럴마다
-	vmem    []variable // 변수마다
-	heap    []int      // 활동도의 최대 힙
-	hn      int        // 힙에 든 변수의 수
-	trail   []int      // 참으로 둔 리터럴들
-	eptr    int        // 트레일의 끝
-	ebptr   int        // 이진 함의를 아직 보지 않은 곳
-	lptr    int        // 긴 절 함의를 아직 보지 않은 곳
-	lbptr   int        // 이진 함의를 훑는 자리
-	llevel  int        // 지금 수준의 두 배
-	leveldat []int     // 수준마다 트레일의 시작 자리, 그리고 충돌 자료
+	bmem    []uint32   // binary implications
+	lmem    []literal  // attributes of literals
+	vmem    []variable // attributes of variables
+	heap    []int      // priority queue of variables, by activity
+	hn      int        // the number of variables in the heap
+	trail   []int      // literals currently assumed, or forced
+	eptr    int        // just past the end of the trail
+	ebptr   int        // binary implications needn't be checked after this point
+	lptr    int        // just past where we've checked nonbinary implications
+	lbptr   int        // just past where we've checked binary implications
+	llevel  int        // twice the current level
+	leveldat []int     // where levels begin; also conflict data
 )
 
-@* 진짜 자료 구조 짓기.
-임시 표를 진짜 자료 구조로 옮긴다. 순서는 원본과 같다. mem 수를 세는 문장이 여기에도
-있어서, 준비에 든 mem(|IMems|)도 원본과 같아야 한다. 이 순서가 중요한 까닭이
-하나 더 있다. 입력에 서로 어긋나는 단위 절이 있으면 원본은 옮기는 도중에 곧바로
-|unsat|으로 뛰고, 그때까지 센 mem이 그대로 남는다.
+@* Initializing the real data structures.
+Now we convert the temporary tables into the real data structures. We do it in the
+same order as the original, because mems are counted here too, and the mems for
+setting up (|IMems|) should agree. There's one more reason why the order is
+important: If the input has contradictory unit clauses, the original jumps to
+|unsat| in the middle of the conversion, and the count stands at whatever it was
+at that moment.
 
-@<주 자료 구조를 짓는다@>=
-@<|vmem|과 |heap|을 마련한다@>
-@<힙을 무작위로 채운다@>
-@<다른 주 배열들을 마련한다@>
-@<임시 칸들을 |mem|, |bmem|, |trail|로 옮긴다@>
-@<변수들의 도장을 지운다@>
-@<보조 배열들을 마련한다@>
+@<Set up the main data structures@>=
+@<Allocate |vmem| and |heap|@>
+@<Initialize the heap randomly@>
+@<Allocate the other main arrays@>
+@<Copy all the temporary cells to |mem|, |bmem|, and |trail|@>
+@<Clear the stamps of all variables@>
+@<Allocate the auxiliary arrays@>
 
-@ @<|vmem|과 |heap|을 마련한다@>=
+@ @<Allocate |vmem| and |heap|@>=
 vmem = make([]variable, vars+1)
 bytes += uint64(vars+1) * 40
 for k = 1; k <= vars; k++ {
@@ -585,34 +635,36 @@ for k = 1; k <= vars; k++ {
 heap = make([]int, vars)
 bytes += uint64(vars) * 4
 
-@ 처음에는 활동도가 모두 0이다. 커누스는 변화를 주려고 힙의 변수들을 무작위로
-섞는다. 처음 값은 확률 |TrueProb|로 참이다. 원본에서 31비트 난수 하나는 mem 넷이다.
+@ All activity scores are zero at first, so Knuth puts the variables into the heap
+in random order, for variety. An initial value is true with probability |TrueProb|.
+Each 31-bit random number costs four mems in the original.
 
-@<힙을 무작위로 채운다@>=
-@<|trueProbThresh|를 정한다@>
+@<Initialize the heap randomly@>=
+@<Compute |trueProbThresh|@>
 for k = 1; k <= vars; k++ {
 	mems++; heap[k-1] = k
 }
 for hn = vars; hn > 1; {
-	@<|hn|보다 작은 난수 |h|를 고른다@>
+	@<Set |h| to a random integer less than |hn|@>
 	hn--
 	if h != hn {
 		mems++; k = heap[h]
 		mems += 3; heap[h] = heap[hn]; heap[hn] = k
 	}
 }
-@<힙의 변수들에 자리와 처음 값을 준다@>
+@<Give places and initial values to the variables in the heap@>
 
-@ 뒤에서 새로 들어온 변수에 처음 값을 줄 때도 이 문턱을 쓴다.
+@ This threshold will be used again, when we give initial values to variables that
+arrive later.
 
-@<|trueProbThresh|를 정한다@>=
+@<Compute |trueProbThresh|@>=
 if par.TrueProb >= 1.0 {
 	trueProbThresh = 0x80000000
 } else {
 	trueProbThresh = int(float64(par.TrueProb) * 2147483648.0)
 }
 
-@ @<힙의 변수들에 자리와...@>=
+@ @<Give places and initial values to the variables in the heap@>=
 for h = 0; h < vars; h++ {
 	mems++; v = heap[h]
 	mems++; vmem[v].hloc = h
@@ -627,11 +679,12 @@ for h = 0; h < vars; h++ {
 }
 hn = vars
 
-@ 원본은 $m$ 미만의 고른 난수를 얻을 때 $2^{31}$을 $m$으로 나눈 나머지만큼 위쪽을
-버린다. |gbflip|의 |Unif|와 같은 방법이지만, 뽑을 때마다 mem을 세야 하므로 손수
-적는다. 결정할 변수를 무작위로 고를 때도 이 절을 쓴다.
+@ To get a uniform random integer less than~$m$, the original rejects the topmost
+$2^{31}\bmod m$ values. That's the same method as |Unif| in |gbflip|; but we have to
+count mems every time we draw a number, so it's written out here. We'll use this
+section again when a decision variable is chosen at random.
 
-@<|hn|보다 작은 난수 |h|를...@>=
+@<Set |h| to a random integer less than |hn|@>=
 t = 0x80000000 - 0x80000000%hn
 for {
 	mems += 4; r = int(rng.Next())
@@ -641,19 +694,21 @@ for {
 }
 h = r % hn
 
-@ @<|Solve|의 지역 변수@>=
+@ @<Local variables of |Solve|@>=
 var (
-	trueProbThresh int // $2^{31}\times$|TrueProb|
-	cur            int // 임시 칸을 되감는 자리
+	trueProbThresh int // $2^{31}$ times |TrueProb|
+	cur            int // where we're unwinding the temporary cells
 )
 
-@ |mem|의 크기는 입력 절들에 머리 칸을 붙인 만큼으로 시작한다. 준비하는 동안에는 배운
-절이 들어갈 자리 일부를 빌려 이진 절을 잠시 적어 둔다. 원본은 $2^{|MemLog|}$칸을
-한꺼번에 |malloc|하지만(쓰지 않은 페이지는 운영체제가 실제로 내주지 않는다), \GO/는
-잡는 즉시 0으로 채우므로 필요한 만큼으로 시작해 모자랄 때 두 배씩 늘린다. 한도는
-원본과 같다.
+@ At the beginning |mem| should have room for the input clauses and their
+preambles. During the initialization, some of the space for learned clauses is
+used temporarily to hold the binary clauses. The original gets
+$2^{|memk_max|}$ cells from |malloc| in one fell swoop (the operating system
+doesn't actually provide the pages that aren't used). But \GO/ fills memory with
+zeros as soon as it's allocated; so we start with what we need, and double the size
+whenever we run out. The limit, $2^{|MemLog|}$, is the same.
 
-@<다른 주 배열들을 마련한다@>=
+@<Allocate the other main arrays@>=
 minLearned = (clauses-s.unaries-s.binaries)*clauseExtra +
 	(cells - s.unaries - 2*s.binaries) + clauseExtra
 maxCellsUsed = minLearned + 2*s.binaries + 2
@@ -666,12 +721,12 @@ if maxCellsUsed > memsize || maxCellsUsed+learnedSupplement >= 0x80000000 {
 }
 mem = make([]uint32, min(memsize, max(2*maxCellsUsed, 1<<16)))
 bytes += uint64(maxCellsUsed) * 4
-@<나머지 주 배열들을 마련한다@>
+@<Allocate the rest of the main arrays@>
 
-@ 원본은 |history| 배열도 잡는다. 진단 출력에만 쓰므로 여기서는 잡지 않고 바이트
-수만 센다.
+@ The original also allocates a |history| array. It's used only in diagnostic
+printouts, so we don't have one; but we do count its bytes.
 
-@<나머지 주 배열들을...@>=
+@<Allocate the rest of the main arrays@>=
 maxLit = vars + vars + 1
 lmem = make([]literal, maxLit+1)
 bytes += uint64(maxLit+1) * 16
@@ -680,31 +735,33 @@ bytes += uint64(vars) * 4
 bmem = make([]uint32, 2*s.binaries)
 bytes += uint64(2*s.binaries)*4 + uint64(vars)
 
-@ 배운 절이 |mem|의 끝을 넘어서려 할 때 부르는 곳이다. 이때 |maxCellsUsed|는
-|memsize|보다 작다는 것이 이미 확인되어 있다.
+@ We come here when a learned clause is about to run past the end of |mem|. At this
+point we already know that |maxCellsUsed| doesn't exceed |memsize|.
 
-@<|mem|을 |maxCellsUsed|칸 이상으로 늘린다@>=
+@<Extend |mem| to at least |maxCellsUsed| cells@>=
 if maxCellsUsed > len(mem) {
 	grown := make([]uint32, min(memsize, max(2*len(mem), maxCellsUsed)))
 	copy(grown, mem)
 	mem = grown
 }
 
-@ 이제 임시 칸들을 되감는다. 절은 입력의 거꾸로, 절 안의 리터럴도 거꾸로 나온다.
-길이가 3 이상인 절은 |mem|에 넣고 앞의 두 리터럴의 감시 목록에 엮는다. 짧은 절은
-따로 다룬다. 원본의 임시 칸 값은 우리 리터럴과 인코딩이 같으므로, 절의 첫 리터럴
-표만 떼면 된다.
+@ Now we unwind the temporary cells. The clauses come out in the reverse of their
+input order, and so do the literals within each clause. A clause of length 3 or more
+goes into |mem|, and into the watch lists of its first two literals. Shorter clauses
+are treated separately. The temporary cells of the original become the same
+integers as our literals, so all we need to do is remove the mark from the first
+literal of a clause.
 
-@<임시 칸들을 |mem|, |bmem|, |trail|로 옮긴다@>=
+@<Copy all the temporary cells to |mem|, |bmem|, and |trail|@>=
 eptr = 0
 for l = 2; l <= maxLit; l++ {
 	mems += 2; lmem[l].reason = 0; lmem[l].watch = 0; lmem[l].bimpEnd = 0
 }
 cur = cells
 for c, j, jj = clauseExtra, clauses, minLearned+2; j != 0; j-- {
-	@<절 |c|의 리터럴들을 되감아 넣는다@>
+	@<Insert the cells for the literals of clause |c|@>
 	if k <= 2 {
-		@<단위 절과 이진 절을 따로 다룬다@>
+		@<Do special things for unary and binary clauses@>
 	} else {
 		mems++; mem[c-1] = uint32(k)
 		l = int(mem[c])
@@ -715,9 +772,9 @@ for c, j, jj = clauseExtra, clauses, minLearned+2; j != 0; j-- {
 	}
 }
 mems++; mem[c-clauseExtra] = 0
-@<이진 함의를 제자리로 옮긴다@>
+@<Reformat the binary implications@>
 
-@ @<절 |c|의 리터럴들을 되감아 넣는다@>=
+@ @<Insert the cells for the literals of clause |c|@>=
 for k = 0; ; {
 	cur--
 	i = int(s.cells[cur])
@@ -727,15 +784,16 @@ for k = 0; ; {
 	}
 }
 
-@ 단위 절은 곧바로 수준 0의 트레일에 올린다. 입력에 같은 단위 절이 두 번 있을 수도,
-서로 어긋나는 단위 절이 있을 수도 있다. 이진 절은 리터럴마다 함의의 개수만 세고,
-두 리터럴을 배운 절 자리에 잠시 적어 둔다. 어느 쪽이든 |c|는 그대로이므로 다음 절이
-그 자리를 덮어쓴다.
+@ A unit clause goes directly into the trail, at level~0. The input might have the
+same unit clause twice, or unit clauses that contradict each other. For a binary
+clause, we count an implication for each of its literals, and store the literals
+temporarily in the space for learned clauses. In both cases |c| doesn't change, so
+the next clause will overwrite this one.
 
-@<단위 절과 이진 절을...@>=
+@<Do special things for unary and binary clauses@>=
 if k < 2 {
 	l = int(mem[c])
-	@<리터럴 |l|을 수준 0의 트레일에 올린다; 어긋나면 |goto unsat|@>
+	@<Define |l| at level 0; |goto unsat| if it's contradictory@>
 } else {
 	l, ll = int(mem[c]), int(mem[c+1])
 	mems += 2; lmem[l^1].bimpEnd++
@@ -743,9 +801,10 @@ if k < 2 {
 	mems++; mem[jj] = uint32(l); mem[jj+1] = uint32(ll); jj += 2
 }
 
-@ 이 절은 뒤에서 간직해 둔 리터럴들을 트레일에 되돌릴 때도 쓴다.
+@ This section will also be used later, to restore literals that we've kept to the
+trail.
 
-@<리터럴 |l|을 수준 0의 트레일에 올린다...@>=
+@<Define |l| at level 0; |goto unsat| if it's contradictory@>=
 v = l >> 1
 mems++
 if vmem[v].value == unset {
@@ -755,10 +814,11 @@ if vmem[v].value == unset {
 	goto unsat
 }
 
-@ 센 개수로 리터럴마다 |bmem|의 구간을 정하고, 잠시 적어 둔 이진 절들을 거기
-채운다. 여기까지 오면 |bimpEnd|는 다시 구간의 끝을 가리킨다.
+@ From the counts we know where the implications of each literal should go in
+|bmem|, and we fill those places from the binary clauses that were stored
+temporarily. When we're done, |bimpEnd| again points just past the end.
 
-@<이진 함의를 제자리로...@>=
+@<Reformat the binary implications@>=
 for l, jj = 2, 0; l <= maxLit; l++ {
 	mems++; k = lmem[l].bimpEnd
 	if k != 0 {
@@ -771,21 +831,24 @@ for jj, j = minLearned+2, s.binaries; j != 0; j-- {
 	mems += 3; k = lmem[ll^1].bimpEnd; bmem[k] = uint32(l); lmem[ll^1].bimpEnd = k + 1
 }
 
-@ 원본은 여기서 임시 변수의 이름을 |vmem|으로 옮기고 도장을 지운다. 이름은
-\.{sat.gw}의 솔버에 이미 있으니 도장만 지우지만, mem은 원본처럼 둘씩 센다.
+@ Here the original copies the names of the temporary variables into |vmem|, and
+clears the stamps. The solver of \.{sat.gw} already has the names, so we only clear
+the stamps; but we count two mems for each variable, as the original does.
 
-@<변수들의 도장을 지운다@>=
+@<Clear the stamps of all variables@>=
 for c = vars; c != 0; c-- {
 	mems += 2; vmem[c].stamp = 0
 }
 
-@ 보조 배열들. 원본은 수준마다 두 칸씩 쓰는 배열들을 $2n$칸으로 잡는데, 모든 변수가
-결정이 되는 드문 경우에는 수준 $n$의 다음 칸까지 닿는다. \CEE/에서는 할당의 여유
-덕에 넘어가지만 \GO/는 첨자를 검사하므로 네 칸을 더 잡는다. 커누스도 2026년 10월
-29일 판에서 |leveldat|을 $2n+3$칸으로 늘리고 그 세 칸의 바이트까지 셌으니, 바이트
-수는 그대로 원본을 따른다.
+@ Finally there are some auxiliary arrays. The original uses $2n$ entries for an
+array that has two entries per level; but in the rare case that every variable is a
+decision, it reaches into the entries that follow level~$n$. In \CEE/ it gets away
+with this, thanks to the slack in memory allocation. \GO/ checks its subscripts, so
+we allocate four entries more. In the version of 29 October 2026, Knuth too
+extended |leveldat|, to $2n+3$ entries, and he counts the bytes of those three; our
+byte counts follow the original.
 
-@<보조 배열들을 마련한다@>=
+@<Allocate the auxiliary arrays@>=
 leveldat = make([]int, 2*vars+4)
 learn = make([]int, vars)
 stack = make([]int, 2*vars+4)
@@ -795,7 +858,7 @@ bytes += uint64(vars)*(8+4+8+8+8) + 12 + buckets*4
 for k = 0; k < vars; k++ {
 	mems++; levstamp[k+k] = 0
 }
-rangedist = make([]int, buckets+1) // 끝의 한 칸은 늘 0
+rangedist = make([]int, buckets+1) // the last one is always zero
 for k = 0; k+k < buckets; k++ {
 	mems++; rangedist[k+k] = 0; rangedist[k+k+1] = 0
 }
@@ -803,30 +866,32 @@ clauseHeapSize = int(par.RecycleBump >> 1)
 clauseHeap = make([]uint64, clauseHeapSize)
 bytes += uint64(clauseHeapSize) * 8
 
-@* 강제.
-이 프로그램은 대부분의 시간을 트레일에 리터럴을 보태는 데 쓴다. 앞서 참이 된
-리터럴들 때문에 참이 될 수밖에 없는 리터럴들이다. 원본은 이것을 ``강제''(forcing)라
-부르고, 흔히 말하는 단위 전파(unit propagation)와 같은 뜻이다.
+@* Forcing.
+This program spends most of its time adding literals to the trail, when they are
+forced to be true because of earlier items on the trail. Knuth calls this {\it
+forcing}; it's often called unit propagation.
 
-가장 안쪽 반복은 트레일의 리터럴 |l|에서 이진 함의를 따라간다. 여기 들어올 때
-|lat|에는 |lmem[l].bimpEnd|가 이미 들어 있고 0이 아니다. 새로 강제한 리터럴의 이진
-함의도 곧바로 따라가야 하므로, 트레일의 |lbptr|부터 끝까지 이진 함의가 있는
-리터럴을 찾아 계속한다. 커누스는 두 겹의 반복을 한꺼번에 빠져나가려고 |l|을 0으로
-두는 ``꼼수''를 쓰고 이 어색한 짜임새를 사과했다. ``안쪽 반복에서 mem 몇 개를
-아끼려고 너무 애쓰지 말아야 할지도 모르겠다. 그런데 나는 그런 사람이다.'' 이 절은
-두 곳에 끼워 넣으므로 레이블 붙은 |break|를 쓸 수 없어 꼼수를 그대로 따른다.
+The inner loop follows the binary implications of a literal~|l| in the trail. When
+we come here, |lat| already holds |lmem[l].bimpEnd|, and it's nonzero. The
+implications of every literal that we force must be followed too, so we continue
+with the literals from |lbptr| to the end of the trail, looking for those that
+have binary implications. Knuth sets |l| to zero, as a ``kludge for breaking out of
+two loops,'' and he apologizes for the awkward interface: ``Maybe I shouldn't worry
+so much about saving mems in the inner loop. But that's the kind of guy I~am.'' This
+section is spliced into two places, so it can't have a label for |break|;
+therefore the kludge lives on.
 
-@<|l|의 이진 함의를 전파한다; 충돌이면 |goto confl|@>=
+@<Propagate binary implications of |l|; |goto confl| if a conflict arises@>=
 for lbptr = eptr; ; {
 	for la = lmem[l].bimpStart; la < lat; la++ {
 		mems++; ll = int(bmem[la])
 		mems++
 		if vmem[ll>>1].value != unset {
 			if (vmem[ll>>1].value^ll)&1 != 0 {
-				@<이진 충돌을 다룬다@>
+				@<Deal with a binary conflict@>
 			}
 		} else {
-			@<|ll|을 |l|의 이진 함의로 트레일에 올린다@>
+			@<Put |ll| on the trail as a binary implication of |l|@>
 		}
 	}
 	for {
@@ -845,11 +910,13 @@ for lbptr = eptr; ; {
 	}
 }
 
-@ 트레일에 올릴 때마다 |agility|를 고친다. 이것은 ``값이 옛 값과 달라지는 일''의
-매끄럽게 한 확률로, 32비트 고정 소수점으로 적는다. 감쇠율은 $1-2^{-13}$이다. 옛 값
-|oldval|과 반대로 강제되면 $2^{19}$를 더한다. 이 값은 다시 시작할지 정할 때 쓴다.
+@ Each time we add to the trail, we update |agility|. It's a smoothed estimate of the
+probability that a variable's new value differs from its old one, expressed as a
+32-bit fixed-point fraction, with damping factor $1-2^{-13}$. If the literal is
+forced to the opposite of its old value |oldval|, we add $2^{19}$. This number will
+help us decide whether to restart.
 
-@<|ll|을 |l|의 이진 함의로...@>=
+@<Put |ll| on the trail as a binary implication of |l|@>=
 mems++; trail[eptr] = ll
 mems++; lmem[ll].reason = -l
 mems++; vmem[ll>>1].value = llevel + ll&1; vmem[ll>>1].tloc = eptr; eptr++
@@ -859,39 +926,40 @@ if (vmem[ll>>1].oldval+ll)&1 != 0 {
 	agility += 1 << 19
 }
 
-@ @<|Solve|의 지역 변수@>=
+@ @<Local variables of |Solve|@>=
 var (
-	lt, lat    int    // 트레일의 리터럴과 그 |bimpEnd|
-	la         int    // |bmem|을 훑는 자리
-	wa, nextWa int    // 감시 목록의 절과 그다음 절
-	agility    uint32 // 값이 뒤집히는 매끄러운 확률
+	lt, lat    int    // a literal on the trail, and its |bimpEnd|
+	la         int    // our place in |bmem|
+	wa, nextWa int    // a clause in a watch list, and its successor
+	agility    uint32 // smoothed probability that a value flips
 )
 
-@ 그다음 안쪽 반복은 트레일에 올라간 리터럴 |lt| 때문에 거짓이 된 $\bar{lt}$의
-감시 목록을 훑는다. 감시하는 두 리터럴 가운데 $\bar{lt}$가 둘째가 되도록 필요하면
-앞의 둘을 맞바꾼다. 그러면 첫째 |ll|이 다른 감시자다.
+@ The ``next to inner loop'' goes through the watch list of $\bar{lt}$, which has
+become false because the literal~|lt| was placed on the trail. We swap the first two
+literals of a clause, if necessary, so that $\bar{lt}$ is the second one watching.
+Then the first one, |ll|, is the other watcher.
 
-mem 세기가 조금 까다롭다. 절 |c|의 |mem[c]|와 |mem[c+1]|, 또는 |link0(c)|와
-|link1(c)|, 둘 중 한 쌍만 같은 64비트 낱말에 들어간다고 보고, 넷을 모두 읽거나 쓸
-때 mem을 셋으로 센다.
+Counting of mems is a bit tricky here. If |c| is the address of a clause, we suppose
+that either |mem[c]| and |mem[c+1]| are in the same 64-bit word, or |link0(c)| and
+|link1(c)|, but not both. So we charge three mems when we read or write all four.
 
-@<|lt|의 긴 절 함의를 전파한다; 충돌이면 |goto confl|@>=
+@<Propagate nonbinary implications of |lt|; |goto confl| if a conflict arises@>=
 mems++; wa = lmem[lt^1].watch
 if wa != 0 {
 	for q = 0; wa != 0; wa = nextWa {
-		@<|lt^1|이 |wa|의 둘째 감시자가 되게 하고 |nextWa|를 얻는다@>
-		@<절 |wa|가 |ll|로 참이면 감시 목록에 두고 |continue|@>
-		@<|wa|의 셋째 리터럴부터 거짓이 아닌 |l|을 찾는다@>
+		@<Make |lt^1| the second watcher of |wa|, and get |nextWa|@>
+		@<If clause |wa| is satisfied by |ll|, keep it on the watch list and |continue|@>
+		@<Look for a nonfalse |l| among the other literals of |wa|@>
 		if j > wa+1 {
-			@<|wa|를 |l|의 감시 목록으로 옮기고 |continue|@>
+			@<Swap |wa| to the watch list of |l| and |continue|@>
 		}
-		@<|wa|를 감시 목록에 둔다@>
-		@<필요하면 |ll|을 강제하고, 충돌이면 |goto confl|@>
+		@<Keep |wa| on the watch list@>
+		@<Force |ll| if appropriate, or |goto confl|@>
 	}
-	@<|wa|를 감시 목록에 둔다@>
+	@<Keep |wa| on the watch list@>
 }
 
-@ @<|lt^1|이 |wa|의 둘째...@>=
+@ @<Make |lt^1| the second watcher of |wa|, and get |nextWa|@>=
 mems++; ll = int(mem[wa])
 if ll == lt^1 {
 	mems++; ll = int(mem[wa+1])
@@ -902,22 +970,24 @@ if ll == lt^1 {
 	mems++; nextWa = int(mem[wa-3])
 }
 
-@ |ll|이 이미 참이면 절은 만족되었다. $\bar{lt}$가 거짓인데도 절을 그 감시 목록에
-그냥 둬도 된다. 되추적이 |lt|를 풀어 줄 때까지 절은 계속 만족되어 있을 것이기 때문이다.
+@ If |ll| is already true, the clause is satisfied. It's all right to leave the
+clause on the watch list of $\bar{lt}$, even though $\bar{lt}$ is false, because the
+clause will remain satisfied until backtracking makes |lt| undefined.
 
-@<절 |wa|가 |ll|로 참이면...@>=
+@<If clause |wa| is satisfied by |ll|, keep it on the watch list and |continue|@>=
 mems++
 if vmem[ll>>1].value != unset && (vmem[ll>>1].value^ll)&1 == 0 {
-	@<|wa|를 감시 목록에 둔다@>
+	@<Keep |wa| on the watch list@>
 	continue
 }
 
-@ 감시 목록은 절 머리의 |link1|로 이어져 있다. |q|는 목록에 남긴 마지막 절이다.
-반복을 마친 뒤 한 번 더 부르면 |wa|가 0이므로 목록 끝을 닫는다. 전체 달리기에서는
-절이 통째로 거짓이 되어도 그대로 둔다. 그런 절의 두 감시자는 그 절의 가장 높은
-수준에서 거짓이 된 것들이다.
+@ The watch list is linked through |link1| in the preambles of its clauses, and |q|
+is the last clause that we've kept. When this section is used once more after the
+loop, |wa| is zero; that terminates the list. During a full run we allow clauses to
+become entirely false. Both watchers of such a clause have become false on the
+highest level of any of its literals.
 
-@<|wa|를 감시 목록에 둔다@>=
+@<Keep |wa| on the watch list@>=
 if q == 0 {
 	mems++; lmem[lt^1].watch = wa
 } else {
@@ -925,11 +995,13 @@ if q == 0 {
 }
 q = wa
 
-@ 셋째 리터럴부터 끝에서 앞으로 훑으며 거짓이 아닌 것을 찾는다. 훑다가 수준 0에서
-거짓이 된 리터럴을 만나면 이 기회에 절에서 지운다. 이렇게 지워 두는 것은 나중에
-``즉석 포섭''을 할 때 중요해진다. 수준 0에서는 지우지 않는다.
+@ We look for a literal that isn't false, from the end of the clause back to its
+third literal. If we come across a literal that became false at level~0, we seize
+the opportunity to delete it from the clause. Such deletions will be important
+later, when we do ``on-the-fly subsumption.'' But we don't delete anything while
+we're at level~0 ourselves.
 
-@<|wa|의 셋째 리터럴부터...@>=
+@<Look for a nonfalse |l| among the other literals of |wa|@>=
 mems++; sz = int(mem[wa-1])
 for j = wa + sz - 1; j > wa+1; j-- {
 	mems++; l = int(mem[j])
@@ -938,30 +1010,31 @@ for j = wa + sz - 1; j > wa+1; j-- {
 		break
 	}
 	if vmem[l>>1].value < 2 && llevel != 0 {
-		@<|l|을 절 |wa|에서 지운다@>
+		@<Delete |l| from clause |wa|@>
 	}
 }
 
-@ @<|l|을 절 |wa|에서...@>=
+@ @<Delete |l| from clause |wa|@>=
 mems++; sz--; mem[wa-1] = uint32(sz)
 if j != wa+sz {
 	mems += 2; mem[j] = mem[wa+sz]
 }
 mems++; mem[wa+sz] = uint32(l) + signBit
 
-@ @<|wa|를 |l|의 감시 목록으로...@>=
+@ @<Swap |wa| to the watch list of |l| and |continue|@>=
 mems += 2; mem[wa+1] = uint32(l); mem[j] = uint32(lt ^ 1)
 mems++; mem[wa-3] = uint32(lmem[l].watch)
 mems++; lmem[l].watch = wa
 continue
 
-@ 여기까지 왔으면 첫째 리터럴 |ll| 말고는 모두 거짓이고, |ll|은 참이 아니다.
-|ll|이 거짓이면 충돌이고, 값이 없으면 지금 수준에서 참으로 강제한다. 강제한 리터럴에
-이진 함의가 있으면 곧바로 따라간다.
+@ If we get here, every literal except the first one, |ll|, is false, and |ll| isn't
+true. If |ll| is false, we've run into a conflict. If it has no value, we force it to
+be true at the current level; and if it has binary implications, we follow them
+right away.
 
-@<필요하면 |ll|을 강제하고...@>=
+@<Force |ll| if appropriate, or |goto confl|@>=
 if vmem[ll>>1].value != unset {
-	@<긴 충돌을 다룬다@>
+	@<Deal with a nonbinary conflict@>
 } else {
 	mems++; trail[eptr] = ll
 	mems++; vmem[ll>>1].tloc = eptr; eptr++
@@ -975,15 +1048,16 @@ if vmem[ll>>1].value != unset {
 	mems++; lat = lmem[ll].bimpEnd
 	if lat != 0 {
 		l = ll
-		@<|l|의 이진 함의를 전파한다...@>
+		@<Propagate binary implications of |l|; |goto confl| if a conflict arises@>
 	}
 }
 
-@ 이진 절 $\bar u\lor\bar v$에서 충돌이 났다. 여기서 $u=|l|$이고 $\bar v=|ll|$이다.
-이 절은 |mem|에 없으므로 ``절 번호''를 |-l|로 삼는다. 보통은 곧바로 충돌을 풀러
-가지만, 전체 달리기 중이면 기록만 하고 계속 나아간다.
+@ Here a conflict has arisen from the binary clause $\bar u\lor\bar v$, where $u=|l|$
+and $\bar v=|ll|$. This clause isn't in |mem|, so we let |-l| be its ``clause
+number.'' Normally we go at once to resolve the conflict; but during a full run we
+merely record it, and continue.
 
-@<이진 충돌을 다룬다@>=
+@<Deal with a binary conflict@>=
 if fullRun && llevel != 0 {
 	if !conflictSeen {
 		conflictSeen = true
@@ -996,7 +1070,7 @@ if fullRun && llevel != 0 {
 	goto confl
 }
 
-@ @<긴 충돌을 다룬다@>=
+@ @<Deal with a nonbinary conflict@>=
 if fullRun && llevel != 0 {
 	if !conflictSeen {
 		conflictSeen = true
@@ -1008,46 +1082,51 @@ if fullRun && llevel != 0 {
 	goto confl
 }
 
-@ ``전체 달리기''(full run)에서는 충돌을 만나도 멈추지 않고 모든 변수에 값이 붙을
-때까지 나아간다. 수준마다 처음 만난 충돌 하나만 기억해 두는데, 그 절 번호는
-|leveldat[llevel+1]|에, 이진 충돌이면 |ll|을 |conflictdat[llevel+1]|에 둔다. 충돌이
-난 수준들은 |conflictdat|의 짝수 칸으로 엮은 더미로 쌓이고, 그 꼭대기가
-|conflictLevel|이다.
+@ During a ``full run'' we don't stop at a conflict; we continue until every variable
+has a value. Only the first conflict on each level is remembered. Its clause number
+goes into |leveldat[llevel+1]|, and |ll| goes into |conflictdat[llevel+1]| if the
+conflict was binary. The levels on which conflicts have occurred form a stack, linked
+in the even-numbered entries of |conflictdat|; the top of that stack is
+|conflictLevel|.
 
-@<|Solve|의 지역 변수@>=
+@<Local variables of |Solve|@>=
 var (
-	fullRun       bool  // 전체 달리기 중인가
-	conflictSeen  bool  // 이 수준에서 충돌을 보았는가
-	conflictLevel int   // 기록된 충돌 더미의 꼭대기
-	conflictdat   []int // 전체 달리기의 충돌 자료
+	fullRun       bool  // are we making a full run?
+	conflictSeen  bool  // have we seen a conflict at the current level?
+	conflictLevel int   // top of the recorded conflict stack
+	conflictdat   []int // recorded data about conflicts in full runs
 )
 
-@* 활동도.
-경험에 따르면 최근의 충돌에 자주 끼어든 변수로 가르는 것이 대개 좋다. 변수 $v$의
-활동도는 $\{\rho^t\mid v$가 끝에서 $t$번째 충돌에 끼었다$\}$의 합에 비례하게 한다.
-이것은 $\{\rho^{-t}\mid v$가 $t$번째 충돌에 끼었다$\}$의 합에도 비례하므로, 충돌에
-낀 변수에 |varBump|를 더하고 충돌마다 |varBump|를 $\rho$로 나누면 된다. 값이 너무
-커지면 모두를 같은 비율로 줄인다. 이 방법은 2005년판 MiniSat에서 E\'en이 쓴 것으로,
-Chaff의 VSIDS를 다듬은 것이다.
+@* Activity scores.
+Experience shows that it's usually a good idea to branch on a variable that has
+participated in many recent conflicts. The activity of variable~$v$ should be
+proportional to the sum of $\{\rho^t\mid v$ participates in the $t\,$th-from-last
+conflict$\}$. And that is also proportional to the sum of $\{\rho^{-t}\mid v$
+participates in the $t\,$th conflict$\}$; so we can add |varBump| to the score of each
+variable that participates in a conflict, and divide |varBump| by~$\rho$ after every
+conflict. If the scores become too large, we scale all of them back in the same
+proportion. This method is due to E\'en, who used it in the 2005 version of MiniSat;
+it's a refinement of the {\mc VSIDS} scheme in Chaff.
 @^E\'en, Niklas@>
 
-@<리터럴 |l|의 활동도를 올린다@>=
+@<Bump |l|'s activity@>=
 v = l >> 1
 mems++; av = vmem[v].activity + varBump
 mems++; vmem[v].activity = av
 if av >= 1e100 {
-	@<모든 변수의 활동도를 줄인다@>
+	@<Rescale all variable activities@>
 }
 mems++; h = vmem[v].hloc
 if h > 0 {
-	@<|v|를 힙에서 끌어올린다@>
+	@<Sift |v| up in the heap@>
 }
 
-@ 힙에는 변수 |hn|개가 들어 있고, |x=heap[h]|이고 |y|가 |heap[2h+1]|이나
-|heap[2h+2]|이면 |x|의 활동도가 |y|의 것보다 작지 않다. 그러니 |heap[0]|이 활동도가
-가장 큰 변수다. 여기서는 |av|가 |v|의 활동도라고 가정한다. 끌어올리면 |j|를 1로 둔다.
+@ The heap contains |hn| variables, ordered in such a way that the activity of
+|x=heap[h]| is never less than the activity of |y|, when |y| is |heap[2*h+1]| or
+|heap[2*h+2]|. Thus |heap[0]| is a variable of maximum activity. At this point we
+assume that |av| is the activity of~|v|. If |v| moves up, |j| is set to~1.
 
-@<|v|를 힙에서 끌어올린다@>=
+@<Sift |v| up in the heap@>=
 hp = (h - 1) >> 1
 mems++; u = heap[hp]
 mems++
@@ -1071,27 +1150,27 @@ if vmem[u].activity < av {
 	j = 1
 }
 
-@ @<|v|를 힙에 넣는다@>=
+@ @<Put |v| into the heap@>=
 mems++; av = vmem[v].activity
 h = hn; hn++; j = 0
 if h > 0 {
-	@<|v|를 힙에서 끌어올린다@>
+	@<Sift |v| up in the heap@>
 }
 if j == 0 {
 	mems += 2; heap[h] = v; vmem[v].hloc = h
 }
 
-@ 여기서는 |v=heap[0]|이라고 가정한다. 맨 끝의 변수 |u|를 뿌리의 빈자리로 옮기고
-내려보낸다.
+@ Here we assume that |v=heap[0]|. The last variable, |u|, moves into the ``hole'' at
+the root and sifts down.
 
-@<|v|를 힙에서 지운다@>=
+@<Delete |v| from the heap@>=
 mems++; vmem[v].hloc = -1
 hn--
 if hn != 0 {
 	mems++; u = heap[hn]
 	mems++; au = vmem[u].activity
 	for h, hp = 0, 1; hp < hn; h, hp = hp, 2*hp+1 {
-		@<|hp|를 두 자식 가운데 활동도가 큰 쪽으로 정하고 |av|에 그 값을 둔다@>
+		@<Set |hp| to the more active child and |av| to its activity@>
 		if au >= av {
 			break
 		}
@@ -1102,7 +1181,7 @@ if hn != 0 {
 	mems++; vmem[u].hloc = h
 }
 
-@ @<|hp|를 두 자식...@>=
+@ @<Set |hp| to the more active child and |av| to its activity@>=
 mems += 2; av = vmem[heap[hp]].activity
 if hp+1 < hn {
 	mems += 2
@@ -1111,18 +1190,20 @@ if hp+1 < hn {
 	}
 }
 
-@ 결정할 변수를 고른다. 확률 |RandProb|로 힙에서 무작위로 하나를 고르고(판에 박히지
-않으려는 궁리다), 아니면 꼭대기를 고른다. 힙에는 값이 이미 붙은 변수도 들어 있을
-수 있으므로, 고른 변수에 값이 있으면 꼭대기에서 값이 없는 변수가 나올 때까지 꺼낸다.
-무작위로 고른 변수는 힙에서 꺼내지 않는다는 점에 주의하자. 부호는 옛 값
-|oldval|에서 가져온다. 예전 실험에서 좋았던 값은 대개 계속 좋기 때문이다.
+@ Now let's choose a decision variable. With probability |RandProb| we select one from
+the heap at random, to avoid getting into a rut; otherwise we take the variable at the
+top. The heap may also contain variables whose value is already known. If we've chosen
+one of those, we take variables from the top until we find one that has no value.
+Notice that a variable chosen at random is not removed from the heap. The sign comes
+from the old value, |oldval|, because good values from prior experiments tend to
+remain good.
 
-@<다음 결정 리터럴 |l|을 고른다@>=
+@<Choose the next decision literal, |l|@>=
 h = 0
 if randProbThresh != 0 {
 	mems += 4; h = int(rng.Next())
 	if h < randProbThresh {
-		@<|hn|보다 작은 난수 |h|를...@>
+		@<Set |h| to a random integer less than |hn|@>
 		mems++; v = heap[h]
 		mems++
 		if vmem[v].value != unset {
@@ -1135,7 +1216,7 @@ if randProbThresh != 0 {
 if h == 0 {
 	for {
 		mems++; v = heap[0]
-		@<|v|를 힙에서 지운다@>
+		@<Delete |v| from the heap@>
 		mems++
 		if vmem[v].value == unset {
 			break
@@ -1144,12 +1225,13 @@ if h == 0 {
 }
 mems++; l = v + v + vmem[v].oldval&1
 
-@ 0이 아닌 활동도를 줄일 때는 0이 되지 않게 조심한다. 한 번이라도 활발했던 변수가
-전혀 활발하지 않았던 변수보다 뒤로 밀리지 않게 하려는 것이다. 커누스는 이것이
-그리 중요한지 모르겠지만 E\'en이 권했다고 적었다. 바깥의 |v|와 |av|를 건드리지
-않도록 따로 변수를 쓴다. 원본도 블록 안에서 새로 선언한다.
+@ When a nonzero activity is rescaled, we are careful to keep it nonzero, so that a
+variable once active will not take second place to a totally inactive variable. Knuth
+doubts if this is terrifically important, but E\'en recommended it to him. New
+variables are used here, as in the original, so that the |v| and |av| outside aren't
+disturbed.
 
-@<모든 변수의 활동도를 줄인다@>=
+@<Rescale all variable activities@>=
 for vv := 1; vv <= vars; vv++ {
 	mems++; a := vmem[vv].activity
 	if a != 0 {
@@ -1158,17 +1240,18 @@ for vv := 1; vv <= vars; vv++ {
 }
 varBump *= 1e-100
 
-@ 배운 절에도 활동도가 있다. 변수의 활동도만큼 자주 쓰지는 않고, 배운 절이 너무
-많아졌을 때 무엇을 남길지 정하는 데만 쓴다. 원본은 이것을 \KW{float}로 둔다.
+@ Learned clauses also have activity scores. They aren't used as heavily as the scores
+of variables; we look at them only when there are too many learned clauses and we
+must decide which of them to keep. In the original they are of type \KW{float}.
 
-@<절 |c|의 활동도를 올린다@>=
+@<Bump |c|'s activity@>=
 mems++; ac = math.Float32frombits(mem[c-5]) + clauseBump
 mems++; mem[c-5] = math.Float32bits(ac)
 if ac >= 1e20 {
-	@<모든 절의 활동도를 줄인다@>
+	@<Rescale all clause activities@>
 }
 
-@ @<모든 절의 활동도를...@>=
+@ @<Rescale all clause activities@>=
 for c2 := firstLearned; c2 < maxLearned; {
 	mems++; e2 := c2 + int(mem[c2-1])
 	mems++; a := float64(math.Float32frombits(mem[c2-5]))
@@ -1186,57 +1269,62 @@ for c2 := firstLearned; c2 < maxLearned; {
 }
 clauseBump = float32(float64(clauseBump) * 1e-20)
 
-@ 충돌을 하나 풀 때마다 올릴 몫을 키운다.
+@ The bumps grow each time we've resolved a conflict.
 
-@<올릴 몫을 키운다@>=
+@<Bump the bumps@>=
 varBump *= varBumpFactor
 clauseBump *= clauseBumpFactor
 
-@ 두 문턱 값은 가장 작은 정규화된 \KW{double}과 \KW{float}, 곧 $2^{-1022}$와 $2^{-126}$이다.
-|max(a*1e-100, tiny)|는 원본의 |(a*1e-100<tiny? tiny: a*1e-100)|와 같다. 둘 다
-NaN이 아니기 때문이다.
+@ These two thresholds are the smallest positive normalized values of types
+\KW{double} and \KW{float}, namely $2^{-1022}$ and $2^{-126}$. The expression
+|max(a*1e-100, tiny)| is equivalent to the original's
+|(a*1e-100<tiny? tiny: a*1e-100)|, because neither operand is a NaN.
 
-@<자료 구조@>=
+@<Global declarations@>=
 const (
 	tiny       = 2.225073858507201383e-308
 	singleTiny = 1.1754943508222875080e-38
 )
 
-@ @<|Solve|의 지역 변수@>=
+@ @<Local variables of |Solve|@>=
 var (
 	varBump          float64 = 1.0
 	clauseBump       float32 = 1.0
 	varBumpFactor    float64 // $1/|VarRho|$
 	clauseBumpFactor float32 // $1/|ClauseRho|$
-	ac               float32 // 절 활동도
-	randProbThresh   int     // $2^{31}\times$|RandProb|
+	ac               float32 // activity of a clause
+	randProbThresh   int     // $2^{31}$ times |RandProb|
 )
 
-@* 충돌에서 배우기.
-어떤 절의 리터럴이 모두 거짓이 되면 충돌이다. 지금 수준에서 값이 붙은 리터럴을
-``새'' 리터럴, 그 전에 붙은 것을 ``헌'' 리터럴이라 하자. 충돌한 절에는 새 리터럴이
-적어도 둘 있다. 모든 만족되지 않은 절이 값 없는 리터럴 둘로 감시되기 전에는 새 수준을
-시작하지 않기 때문이다.
+@* Learning from a conflict.
+A conflict arises when all the literals of some clause are false. Let's say that a
+literal is ``new'' if it received its value at the current level; otherwise it's
+``old.'' The conflicting clause has at least two new literals, because we don't start
+a new level until every unsatisfied clause is watched by two literals that have no
+value.
 
-충돌한 절 $c$에 $\bar l$이 있고 $c'$가 $l$의 까닭이면, $c$와 $c'$를 분해해 새 절
-$c''$을 얻는다. $c''$도 모든 리터럴이 거짓이니 여전히 충돌이다. 트레일의 차례로 가장
-오른쪽 리터럴을 거듭 분해해 없애면, 새 리터럴이 딱 하나 남은 절 $c_0$에 이른다.
-$c_0$를 배우고, 그 헌 리터럴들의 수준 가운데 가장 높은 수준 $d$로 돌아가면 새 리터럴의
-부정이 그 수준에서 강제된다.
+If the conflicting clause $c$ contains $\bar l$, and if $c'$ is the reason for~$l$, we
+can resolve $c$ with $c'$ and get a new clause~$c''$. All the literals of $c''$ are
+false too; hence it still represents a conflict. By repeatedly resolving away the
+rightmost literal, in the order of the trail, we eventually obtain a clause $c_0$ that
+has only one new literal. We learn $c_0$, and go back to level~$d$, the maximum level of
+its old literals; there the new literal, which has been false, is forced to be true.
 
-실제로는 도장 |stamp|로 충돌 절과 거기서 나온 절들에 든 리터럴을 표시한다. 방금
-표시한 변수는 도장이 |curstamp|와 같다. 헌 리터럴은 |learn| 배열에 모으고, 새
-리터럴은 개수 |xnew|만 센다. 여기 올 때 |llevel|은 0이 아니다.
+In practice we use the |stamp| field to mark the literals that appear in the
+conflicting clause, or in the clauses derived from it. A variable's |stamp| equals
+|curstamp| if and only if we have just marked it. The old literals are collected in the
+|learn| array; the new ones are merely counted, by |xnew|. When we come here, |llevel|
+is nonzero.
 
-@<충돌 절 |c|를 다룬다@>=
+@<Deal with the conflict clause |c|@>=
 oldptr, jumplev, xnew, clevels = 0, 0, 0, 0
-@<|curstamp|를 새 값으로 올린다@>
+@<Bump |curstamp| to a new value@>
 if c < 0 {
-	@<이진 충돌에서 시작한다@>
+	@<Initialize a binary conflict@>
 } else {
-	@<긴 충돌에서 시작한다@>
+	@<Initialize a nonbinary conflict@>
 }
-@<|xnew|를 0으로 줄인다@>
+@<Reduce |xnew| to zero@>
 for {
 	mems++; l = trail[tl]; tl--
 	mems++
@@ -1246,15 +1334,15 @@ for {
 }
 lll = l ^ 1
 
-@ 커누스는 전체 달리기 중에는 첫 리터럴 |mem[c]|가 새 것이 아니라 헌 것일 수도
-있다는 미묘한 점을 오랫동안 몰랐다고 고백한다. 그래서 절의 모든 리터럴을 똑같이
-다룬다. |xnew|를 $-1$에서 시작하는 것은 새 리터럴 가운데 하나는 분해로 없애지 않고
-남길 것이기 때문이다.
+@ Knuth confesses that a subtle point was unknown to him for many years: During a full
+run, the first literal |mem[c]| might be old, not new. Therefore all literals of the
+clause are treated alike. We start with |xnew=-1| because one of the new literals will
+not be resolved away.
 
-@<긴 충돌에서 시작한다@>=
+@<Initialize a nonbinary conflict@>=
 tl, xnew = 0, -1
 if c >= firstLearned && c < maxLearned {
-	@<절 |c|의 활동도를 올린다@>
+	@<Bump |c|'s activity@>
 }
 mems++; sz = int(mem[c-1])
 for k = c + sz - 1; k >= c; k-- {
@@ -1263,29 +1351,30 @@ for k = c + sz - 1; k >= c; k-- {
 	if j > tl {
 		tl = j
 	}
-	@<|l|을 충돌 절의 식구로 도장 찍는다@>
+	@<Stamp |l| as part of the conflict clause milieu@>
 }
 
-@ 이진 충돌은 참인 |l=-c|가 거짓인 |ll|을 함의한다는 것이다. 두 리터럴은 모두 지금
-수준의 것이다.
+@ In a binary conflict, the true literal |l=-c| implies |ll|, which is false. Both
+literals belong to the current level.
 
-@<이진 충돌에서 시작한다@>=
+@<Initialize a binary conflict@>=
 mems++; tl = vmem[ll>>1].tloc
 mems++; vmem[ll>>1].stamp = curstamp
 l = ll
-@<리터럴 |l|의 활동도를 올린다@>
+@<Bump |l|'s activity@>
 l = -c
 mems++
 if vmem[l>>1].tloc > tl {
 	tl = vmem[l>>1].tloc
 }
 mems++; vmem[l>>1].stamp = curstamp
-@<리터럴 |l|의 활동도를 올린다@>
+@<Bump |l|'s activity@>
 xnew = 1
 
-@ 뒤에서 |curstamp|, |curstamp+1|, |curstamp+2|를 모두 쓴다.
+@ Later on we'll use all three of the values |curstamp|, |curstamp+1|, and
+|curstamp+2|.
 
-@<|curstamp|를 새 값으로...@>=
+@<Bump |curstamp| to a new value@>=
 if curstamp >= 0xfffffffe {
 	for k = 1; k <= vars; k++ {
 		mems += 2; vmem[k].stamp = 0; levstamp[k+k-2] = 0
@@ -1295,26 +1384,28 @@ if curstamp >= 0xfffffffe {
 	curstamp += 3
 }
 
-@ @<|Solve|의 지역 변수@>=
+@ @<Local variables of |Solve|@>=
 var (
-	curstamp        int   // 표시에 쓰는 새 값
-	learn           []int // 배울 절의 헌 리터럴들
-	oldptr          int   // 지금까지 모은 헌 리터럴의 수
-	jumplev         int   // 배운 뒤 돌아갈 수준의 두 배
-	tl              int   // 표시한 리터럴을 찾는 트레일의 자리
-	xnew            int   // 충돌 절에 남은 여분의 새 리터럴 수
-	clevels         int   // 충돌 절에 든 수준의 수
-	learnedSize     int   // 배울 절의 리터럴 수
-	prelearnedSize  int   // 줄이기 전의 |learnedSize|
-	trivialLearning bool  // 배울 절을 결정들로만 이룬 절로 바꾸었는가
+	curstamp        int   // a unique value for marking
+	learn           []int // old literals in the clause being learned
+	oldptr          int   // how many old literals do we have so far?
+	jumplev         int   // twice the level to which we'll return
+	tl              int   // trail location for examination of stamped literals
+	xnew            int   // excess new literals in the current conflict clause
+	clevels         int   // levels represented in the current conflict clause
+	learnedSize     int   // number of literals in the learned clause
+	prelearnedSize  int   // |learnedSize| before simplification
+	trivialLearning bool  // does the learned clause involve every decision?
 )
 
-@ 트레일을 오른쪽에서 왼쪽으로 훑으며 표시된 리터럴을 만날 때마다 그 까닭과
-분해한다. 이 순간의 충돌 절은 |j<=tl|이고 도장이 |curstamp|인 |trail[j]|들의 부정과
-$\bar l$로 이루어져 있다. 헌 리터럴들은 |learn|에 있고, $\bar l$ 말고도 새 리터럴이
-|xnew+1|개 있다. $\bar l$을 |l|의 까닭에 든 다른 리터럴들로 바꾼다.
+@ We go through the trail from right to left, and resolve with the reason of each
+marked literal that we meet. At such a moment the current conflict clause consists of
+$\bar l$, together with the complements of all |trail[j]| for which |j<=tl| and the
+stamp is |curstamp|. The old literals are in |learn|, and there are |xnew+1| new
+literals besides $\bar l$. We replace $\bar l$ by the other literals in the reason
+for~|l|.
 
-@<|xnew|를 0으로...@>=
+@<Reduce |xnew| to zero@>=
 for xnew != 0 {
 	for {
 		mems++; l = trail[tl]; tl--
@@ -1324,43 +1415,45 @@ for xnew != 0 {
 		}
 	}
 	xnew--
-	@<|l|의 까닭과 분해한다@>
+	@<Resolve with the reason of |l|@>
 }
 
-@ @<|l|의 까닭과 분해한다@>=
+@ @<Resolve with the reason of |l|@>=
 mems++; c = lmem[l].reason
 if c < 0 {
 	l = -c
 	mems++
 	if vmem[l>>1].stamp != curstamp {
-		@<|l|을 충돌 절의 식구로...@>
+		@<Stamp |l| as part of the conflict clause milieu@>
 	}
 } else if c != 0 {
 	if c >= firstLearned {
-		@<절 |c|의 활동도를 올린다@>
+		@<Bump |c|'s activity@>
 	}
 	mems++; sz = int(mem[c-1])
 	for k = c + sz - 1; k > c; k-- {
 		mems++; l = int(mem[k]) ^ 1
 		mems++
 		if vmem[l>>1].stamp != curstamp {
-			@<|l|을 충돌 절의 식구로...@>
+			@<Stamp |l| as part of the conflict clause milieu@>
 		}
 	}
 	if xnew+oldptr+1 < sz && xnew != 0 {
-		@<첫 리터럴을 떼어 절 |c|를 포섭한다@>
+		@<Subsume |c| by removing its first literal@>
 	}
 }
 
-@ 표시하면서 활동도를 올린다. 지금 수준의 리터럴이면 새 것으로 세고, 아니면 헌 것으로
-|learn|에 넣으며 돌아갈 수준을 고친다. |levstamp|의 짝수 칸에는 수준마다 표시를
-남긴다. 수준 $t$에 헌 리터럴이 하나뿐이면 |levstamp[2t]|를 |curstamp|로, 둘
-이상이면 |curstamp+1|로 둔다. 뒤에서 배울 절을 줄일 때 이것이 쓸모 있다.
+@ As we mark a literal, we bump its activity. If it belongs to the current level, we
+count it as new. Otherwise it's old; so we put it into |learn|, and update the level to
+which we'll return. We also leave a mark for its level, in the even-numbered entries
+of |levstamp|: If level~$t$ has just one old literal, |levstamp[2*t]| is |curstamp|; if
+it has two or more, |levstamp[2*t]| is |curstamp+1|. That will be useful when we
+simplify the learned clause.
 
-@<|l|을 충돌 절의 식구로...@>=
+@<Stamp |l| as part of the conflict clause milieu@>=
 mems++; jj = vmem[l>>1].value &^ 1
 mems++; vmem[l>>1].stamp = curstamp
-@<리터럴 |l|의 활동도를 올린다@>
+@<Bump |l|'s activity@>
 if jj >= llevel {
 	xnew++
 } else {
@@ -1376,36 +1469,40 @@ if jj >= llevel {
 	}
 }
 
-@ 배열 |stack|과 |conflictdat|은 최악의 경우 변수 수의 두 배만큼 칸이 필요하다.
-|levstamp|도 같은 크기로, 짝수 칸은 배울 때, 홀수 칸은 재활용할 때 쓴다.
+@ In the worst case, |stack| and |conflictdat| need twice as many entries as there are
+variables. The array |levstamp| has the same size; its even-numbered entries are used
+when learning, and its odd-numbered entries when recycling.
 
-@<|Solve|의 지역 변수@>=
+@<Local variables of |Solve|@>=
 var (
-	stack    []int // 손수 다루는 재귀의 더미
-	stackptr int   // 더미에 든 것의 수
-	levstamp []int // 수준마다의 표시
+	stack    []int // place for homemade recursion control
+	stackptr int   // number of elements in the stack
+	levstamp []int // memos for each level
 )
 
-@ ``즉석 포섭''(on-the-fly subsumption)이다. 방금 분해한 절 |c|가 지금의 충돌 절을
-품고 있으면 |c|를 줄일 수 있다. 2009년에 미국에서는 Han과 Somenzi가, 유럽에서는
-Hamadi, Jabbour, Sa\"\i s가 따로 찾아낸 기법이다.
+@ Here's ``on-the-fly subsumption,'' which allows us to strengthen the clause~|c| that
+we've just resolved with, if it happens to contain the current conflict clause. This
+technique was discovered in 2009, by Han and Somenzi in America, and independently by
+Hamadi, Jabbour, and Sa\"\i s in Europe.
 @^Han, Hyojung@>
 @^Somenzi, Fabio@>
 
-지금의 충돌 절은 어떤 절을 |c|와 분해하고 수준 0에서 거짓인 리터럴을 지운 것이다.
-|c|에서도 그런 리터럴은 이미 지웠다. 그러니 충돌 절은 |c|에서 첫 리터럴(참이었고 분해로
-없어진 것)을 뺀 것과 같다. 첫 리터럴을 떼어 절 끝에 지운 표를 달고, 지금 수준에서
-거짓인 리터럴 하나를 찾아 새 첫째 감시자로 삼는다. |xnew>0|이므로 그런 리터럴은
-|mem[c+1]|보다 뒤에 반드시 있다.
+The current conflict clause was obtained by resolving some clause with~|c| and removing
+the literals that are false at level~0. Such literals have already been removed
+from~|c|. Therefore the conflict clause is |c| minus its first literal, the one that
+was true and has been resolved away. We take that literal off and put it at the end,
+marked as deleted; then we find a literal that became false at the current level, and
+make it the new first watcher. Since |xnew>0|, such a literal must exist somewhere
+beyond |mem[c+1]|.
 
-@<첫 리터럴을 떼어...@>=
+@<Subsume |c| by removing its first literal@>=
 l = int(mem[c])
 mems++; sz--; mem[c-1] = uint32(sz); subsumptions++
 if s.proof != nil && sz <= par.LearnSave {
 	s.writeProof(mem[c+1:c+sz+1], true)
 }
 mems++; r = int(mem[c-2])
-@<절 |c|를 |l|의 감시 목록에서 뺀다@>
+@<Remove |c| from |l|'s watch list@>
 mems++; ll = int(mem[c+sz])
 for lll, k = ll, c+sz; ; k-- {
 	mems++; r = vmem[lll>>1].value &^ 1
@@ -1415,7 +1512,7 @@ for lll, k = ll, c+sz; ; k-- {
 	mems++; lll = int(mem[k-1])
 }
 if k == c+1 {
-	panic("sat: 이럴 수는 없다 (on-the-fly subsumption)")
+	panic("sat: this can't happen (on-the-fly subsumption)")
 }
 if lll != ll {
 	mems++; mem[k] = uint32(ll)
@@ -1423,10 +1520,10 @@ if lll != ll {
 mems += 2; mem[c+sz] = uint32(l) + signBit; mem[c] = uint32(lll)
 mems += 3; mem[c-2] = uint32(lmem[lll].watch); lmem[lll].watch = c
 
-@ 절 |c|를 리터럴 |l|의 감시 목록에서 빼는 곳. 여기 올 때 |r|에는 목록에서 |c|의
-다음 절이 들어 있다.
+@ When we come here to remove clause~|c| from the watch list of~|l|, the successor of
+|c| in that list is~|r|.
 
-@<절 |c|를 |l|의 감시 목록에서 뺀다@>=
+@<Remove |c| from |l|'s watch list@>=
 mems++
 for wa, q = lmem[l].watch, 0; wa != c; q, wa = wa, nextWa {
 	mems++; p = int(mem[wa])
@@ -1445,26 +1542,29 @@ if q == 0 {
 	mems++; mem[q-3] = uint32(r)
 }
 
-@ @<|Solve|의 지역 변수@>=
-var subsumptions uint64 // 즉석 포섭의 수
+@ @<Local variables of |Solve|@>=
+var subsumptions uint64 // clauses subsumed on-the-fly
 
-@* 배울 절 줄이기.
-배울 절이 $\bar l\lor\bar a_1\lor\cdots\lor\bar a_k$라 하자. 몇 번의 분해로 없앨 수
-있는 군더더기 $\bar a_j$가 흔히 섞여 있다. 가령 $a_4$의 까닭이 $a_4\lor\bar
-a_1\lor\bar b_1$이고, $b_1$의 까닭이 $b_1\lor\bar a_2\lor\bar b_2$이고, $b_2$의
-까닭이 $b_2\lor\bar a_1\lor\bar a_3$이면 $\bar a_4$는 군더더기다. MiniSat을 쓴
-S\"orensson은 이렇게 줄이면 배운 절이 대개 30\%쯤 짧아진다는 것을 알아냈다.
+@* Simplifying the learned clause.
+Suppose the clause to be learned is $\bar l\lor\bar a_1\lor\cdots\lor\bar a_k$. Often
+some of the literals $\bar a_j$ are redundant, in the sense that a few well-chosen
+resolutions will remove them. For example, if the reason for $a_4$ is $a_4\lor\bar
+a_1\lor\bar b_1$, and the reason for $b_1$ is $b_1\lor\bar a_2\lor\bar b_2$, and the
+reason for $b_2$ is $b_2\lor\bar a_1\lor\bar a_3$, then $\bar a_4$ is redundant.
+S\"orensson, one of the authors of MiniSat, noticed that learned clauses could
+typically be shortened by 30\% when such simplifications are made.
 @^S\"orensson, Niklas@>
 
-$\bar a$가 군더더기일 필요충분조건은 그 까닭의 다른 리터럴들이 모두 배울 절에
-있거나 (재귀적으로) 군더더기인 것이다. 커누스는 기억을 곁들여 위에서 아래로
-따진다. 리터럴 $b$에 $\bar b$가 군더더기로 밝혀지면 도장 |curstamp+1|을, 군더더기가
-아니라고 밝혀지면 |curstamp+2|를 찍는다. S\"orensson의 요령도 하나 쓴다. 결정이 아닌
-리터럴은 같은 수준의 다른 리터럴에 늘 기대므로, $\bar a_j$는 배울 절에서 같은 수준의
-다른 $\bar a_i$가 있을 때만 군더더기일 수 있다. 앞에서 |levstamp|에 남긴 표시가 바로
-그것을 알려 준다.
+The literal $\bar a$ is redundant if and only if the other literals in its reason are
+either present in the learned clause or (recursively) redundant. Knuth works top down,
+with memoization: A literal $b$ is stamped with |curstamp+1| if $\bar b$ is known to be
+redundant, and with |curstamp+2| if $\bar b$ is known to be nonredundant. He also uses a
+nice trick of S\"orensson. A literal that isn't a decision always depends on some other
+literal at the same level; hence $\bar a_j$ can be redundant only if the learned clause
+has another literal $\bar a_i$ on its level. That's precisely what the marks in
+|levstamp| tell us.
 
-@<배울 절을 줄인다@>=
+@<Simplify the learned clause@>=
 learnedSize = oldptr + 1
 cellsPrelearned += float64(learnedSize); prelearnedSize = learnedSize
 for kk = 0; kk < oldptr; kk++ {
@@ -1473,23 +1573,25 @@ for kk = 0; kk < oldptr; kk++ {
 	if st < curstamp+1 {
 		continue
 	}
-	@<$\bar l$이 군더더기면 |goto redundant|@>
+	@<If $\bar l$ is redundant, |goto redundant|@>
 	continue
 redundant:
 	learnedSize--
 }
-@<배울 절이 너무 길면 자명한 절로 바꾼다@>
+@<Substitute a trivial clause if the learned clause is too long@>
 
-@ 재귀 대신 명시적인 더미를 쓴다. 커누스는 mem 세기를 손에 쥐고 논리 구조를 살리려고
-그렇게 했고, 이 반복이 ``재귀와 되풀이가 어떻게 이어지는지 보여 주는 좋은 예''라고
-적었다. 원본에서는 더미에서 꺼낸 뒤 |for| 반복의 한가운데로 |goto test1|로 뛰어들어
-갔다. \GO/는 반복 블록 안으로 뛰어들 수 없으므로, 절의 리터럴을 훑는 반복을 레이블
-|scan|과 |next|로 풀어 적었다. 하는 일은 원본과 한 걸음씩 같다. 나올 때는 처음의 |l|이
-|ll|에 들어 있다.
+@ Instead of recursion we use an explicit stack. Knuth does this in order to control
+the counting of mems, and to take advantage of the special logical structure; he thinks
+that the loop ``makes an instructive example of how recursion relates to iteration.''
+After popping the stack, his program jumps back into the middle of a |for| loop, with
+|goto test1|. But \GO/ can't jump into the block of a loop; so the loop over the
+literals of a clause has been unrolled, using the labels |scan| and |next|. It does the
+same thing as the original, step by step. When we leave, the original value of~|l| is
+in~|ll|.
 
-@<$\bar l$이 군더더기면...@>=
+@<If $\bar l$ is redundant, |goto redundant|@>=
 if stackptr != 0 {
-	panic("sat: 이럴 수는 없다 (stack)")
+	panic("sat: this can't happen (stack)")
 }
 test:
 	ll = l
@@ -1502,21 +1604,23 @@ test:
 		goto clearStack
 	}
 	if c < 0 {
-		@<이진 까닭을 따진다@>
+		@<Examine a binary reason@>
 	}
 	mems++; k = c + int(mem[c-1]) - 1
-@<까닭 절의 리터럴들을 |k|부터 따진다@>
-@<군더더기로 밝혀진 것을 적고 더미를 푼다@>
+@<Examine the literals of the reason clause, starting at |k|@>
+@<Record what is redundant and unwind the stack@>
 
-@ 수준 0의 리터럴은 늘 군더더기이고, 결정 리터럴은 결코 군더더기가 아니다.
+@ A literal at level~0 is always redundant, and a decision literal is never redundant.
 
-이진 까닭에서 원본은 |l=bar(-c)|로 옮겨 간다. 참인 리터럴은 |-c|이므로, 내가
-읽기로는 |l=-c|가 뜻한 바였을 것이다. 도장과 수준은 변수에만 매이니 앞의 몇 줄에는
-차이가 없다. 하지만 더미에 넣고 |test|로 돌아가면 거짓인 리터럴의 |reason|을 읽게
-되고, 그것은 늘 0이므로 ``군더더기가 아님''으로 끝난다. 틀린 답이 나오지는 않고 절이
-덜 줄어들 뿐이다. mem 수를 맞추려면 이것도 그대로 따라야 한다.
+When the reason is binary, the original goes on to |l=bar(-c)|. But the true literal
+is~|-c|; so, as I read it, |l=-c| was probably what Knuth had in mind. There's no
+difference in the next few lines, because stamps and levels depend only on the
+variable. But if we push the literal onto the stack and go back to |test|, we'll look
+at the |reason| of a false literal; and that's always zero, so the result will be ``not
+redundant.'' This doesn't lead to wrong answers; clauses are merely shortened less than
+they could be. We have to do the same, if the mem counts are to agree.
 
-@<이진 까닭을 따진다@>=
+@<Examine a binary reason@>=
 l = -c ^ 1
 mems++; st = vmem[l>>1].stamp
 if st >= curstamp {
@@ -1529,11 +1633,13 @@ if st >= curstamp {
 }
 goto isRed
 
-@ 까닭 절의 둘째 리터럴부터 따진다. 이미 도장이 찍혀 있으면 배울 절에 있거나 결과를
-아는 것이다. 수준이 0이면 군더더기이고, 그 수준에 배울 절의 리터럴이 없으면 군더더기가
-아니다. 셋 다 아니면 더미에 넣고 그 리터럴부터 따진다.
+@ Now we examine the literals of the reason clause, from the last one back to the
+second. If a literal has been stamped already, it's either in the learned clause or its
+status is known. If its level is~0, it's redundant. If the learned clause has no
+literal on its level, it's nonredundant. And if none of these cases applies, we push
+what we were doing onto the stack, and test that literal first.
 
-@<까닭 절의 리터럴들을 |k|부터...@>=
+@<Examine the literals of the reason clause, starting at |k|@>=
 scan:
 	if k <= c {
 		goto isRed
@@ -1560,11 +1666,12 @@ next:
 	k--
 	goto scan
 
-@ |ll|이 군더더기로 밝혀졌다. 더미가 비었으면 처음 물은 리터럴이 군더더기다. 아니면
-더미에서 꺼내 하던 일로 돌아간다. 이진 까닭이었으면 그 리터럴도 곧바로 군더더기이고,
-긴 까닭이었으면 훑던 자리 |k|를 꺼내 이어 훑는다.
+@ We've proved that $\bar{ll}$ is redundant. If the stack is empty, the literal we were
+asked about is redundant. Otherwise we pop the stack and resume what we were doing. If
+that was a binary reason, the literal it belongs to is redundant at once; if it was a
+longer one, we also pop our place~|k|, and continue from there.
 
-@<군더더기로 밝혀진...@>=
+@<Record what is redundant and unwind the stack@>=
 isRed:
 	mems++; vmem[ll>>1].stamp = curstamp + 1
 	if stackptr != 0 {
@@ -1576,13 +1683,14 @@ isRed:
 		goto next
 	}
 	goto redundant
-@<더미를 비운다@>
+@<Clear the stack@>
 
-@ 따지다가 군더더기가 아닌 리터럴을 만나면, 지금 따지던 |ll|도, 더미에 쌓인 것들도
-모두 군더더기가 아니다. 더미의 맨 밑은 배울 절의 리터럴이므로 도장을 |curstamp|로
-남기고, 나머지에는 |curstamp+2|를 찍는다.
+@ When we encounter a nonredundant literal, the literal |ll| we're currently working on
+is nonredundant, and so are all of the literals on the stack. The one at the bottom of
+the stack belongs to the learned clause, so its stamp remains |curstamp|. The others are
+stamped with |curstamp+2|.
 
-@<더미를 비운다@>=
+@<Clear the stack@>=
 clearStack:
 	if stackptr != 0 {
 		mems++; vmem[ll>>1].stamp = curstamp + 2
@@ -1594,12 +1702,14 @@ clearStack:
 		goto clearStack
 	}
 
-@ 줄이고도 절이 쓸데없이 길 때가 있다. 가령 수준 1의 결정 리터럴은 절에 없는데 다른
-리터럴들이 모두 그것에 기대는 경우다. 배울 절의 크기가 돌아갈 수준에 |TrivialLimit|를
-더한 것보다 크면, 결정 리터럴들로만 이룬 ``자명한'' 절로 바꾼다. 그럴 때는 보통의
-되추적보다 나을 것이 없는 셈이다.
+@ Sometimes the learned clause is unnecessarily long even after we've simplified it.
+This can happen, for example, if the decision literal of level~1 isn't in the clause,
+but all the other literals depend on it. If the size of the learned clause exceeds the
+level to which we'll return plus |TrivialLimit|, we replace it by a ``trivial'' clause,
+made of decision literals only. (In such cases we're essentially doing no better than an
+ordinary backtrack algorithm.)
 
-@<배울 절이 너무 길면...@>=
+@<Substitute a trivial clause if the learned clause is too long@>=
 if learnedSize <= (jumplev>>1)+par.TrivialLimit {
 	trivialLearning = false
 } else {
@@ -1608,35 +1718,38 @@ if learnedSize <= (jumplev>>1)+par.TrivialLimit {
 }
 cellsLearned += float64(learnedSize); totalLearned++
 
-@ @<|Solve|의 지역 변수@>=
+@ @<Local variables of |Solve|@>=
 var (
-	prevLearned                   int     // 가장 최근에 배운 절
-	cellsPrelearned, cellsLearned float64 // 배운 절들의 길이 합
-	totalLearned                  uint64  // 배운 절의 수
-	trivials, discards            uint64  // 자명한 절, 버린 절의 수
+	prevLearned                   int     // the clause most recently learned
+	cellsPrelearned, cellsLearned float64 // total lengths of the learned clauses
+	totalLearned                  uint64  // we've learned this many clauses
+	trivials, discards            uint64  // how many were trivial, or quickly discarded
 )
 
-@ 이 절은 |learnedSize>1|일 때만 쓴다. 새 절은 두 리터럴로 감시해야 한다. 하나는
-거짓이었다가 참이 될 |lll|이다. 다른 하나는 나머지(모두 거짓) 가운데 가장 높은 수준의
-것이어야 한다. 그러지 않으면 되추적으로 내려간 수준에서 이 절이 강제할 차례가 되어도
-알아차리지 못한다.
+@ This section is used only when |learnedSize>1|. The new clause must be watched by two
+literals. One of them is |lll|, which was false but will become true. The other must be
+on the highest level of all the remaining literals (which are false). For if it isn't,
+backtracking might take us to a lower level on which the clause becomes forcing, and we
+won't notice it.
 
-@<줄인 절을 배운다@>=
-@<배운 절의 자리 |c|를 정한다@>
-@<배운 절 |c|를 적는다@>
+@<Learn the simplified clause@>=
+@<Determine the address, |c|, for the learned clause@>
+@<Store the learned clause |c|@>
 prevLearned = c
 if s.proof != nil && learnedSize <= par.LearnSave {
 	s.writeProof(mem[c:c+learnedSize], false)
 }
 
-@ 커누스는 초기 실험에서 방금 배운 절이 곧바로 다음 절에 포섭되는 일을 여러 번
-보았다. 앞서 배운 절이 사라지는 수준의 리터럴의 까닭이었을 때 일어나는 일이었다.
-그래서 이 경우를 따로 살핀다. 되추적이 그 리터럴의 까닭을 이미 0으로 지워 두었다.
+@ In early runs of his program, Knuth noticed several times that the clause just
+learned was immediately subsumed by the next one. It happened when the previously
+learned clause was the reason for a literal on a level that's going away. So there's a
+special check for this case. Backtracking has already zeroed out the reason of that
+literal.
 
-\GO/에서는 |mem|을 필요할 때 늘리므로, 원본과 달리 끝의 0을 적기 전에 자리를
-확보한다. 세는 mem은 같다.
+In \GO/ we extend |mem| when necessary; so, unlike the original, we make sure that
+there's room before we put the zero at the end. The mem counts are the same.
 
-@<배운 절의 자리 |c|를...@>=
+@<Determine the address, |c|, for the learned clause@>=
 if prevLearned != 0 {
 	mems++; l = int(mem[prevLearned])
 	if !trivialLearning {
@@ -1644,7 +1757,7 @@ if prevLearned != 0 {
 		if lmem[l].reason == 0 {
 			mems++
 			if vmem[l>>1].value == unset {
-				@<앞서 배운 절이 이번 절에 포섭되면 버린다@>
+				@<Discard the previous learned clause if it is subsumed by this one@>
 			}
 		}
 	}
@@ -1658,16 +1771,17 @@ if maxLearned > maxCellsUsed {
 	}
 	bytes += uint64(maxLearned-maxCellsUsed) * 4
 	maxCellsUsed = maxLearned
-	@<|mem|을 |maxCellsUsed|칸 이상으로...@>
+	@<Extend |mem| to at least |maxCellsUsed| cells@>
 }
 mems++; mem[c+learnedSize] = 0
 
-@ 앞서 배운 절의 첫 리터럴은 값이 없으므로 충돌 절에 들지 않는다. 이번에 배울 절의
-리터럴이 모두 앞의 절의 {\it 다른\/} 리터럴들 가운데 있으면 앞의 절을 버린다. 원본은
-|r|을 부호 없는 수로 바꿔 견주는데, 값이 없는 변수에서는 |r|이 매우 커서 견줌이
-거짓이 된다. \GO/의 |int|에서도 똑같다.
+@ The first literal of the previously learned clause has no value, so it isn't part of
+the conflict clause. If all literals of the clause to be learned appear among the {\it
+other\/} literals of the previous one, we discard the previous one. The original converts
+|r| to an unsigned number before comparing it; |r| is very large for a variable that has
+no value, so the comparison fails. The same thing happens with the |int| of \GO/.
 
-@<앞서 배운 절이 이번...@>=
+@<Discard the previous learned clause if it is subsumed by this one@>=
 mems++
 for k, q = int(mem[prevLearned-1])-1, learnedSize; q != 0 && k >= q; k-- {
 	mems += 2; l = int(mem[prevLearned+k]); r = vmem[l>>1].value &^ 1
@@ -1683,18 +1797,19 @@ if q == 0 {
 	discards++
 	c = prevLearned; mems++; mem[c-5] = 0
 	mems++; l = int(mem[c]); r = int(mem[c-2])
-	@<절 |c|를 |l|의 감시 목록에서 뺀다@>
+	@<Remove |c| from |l|'s watch list@>
 	mems += 2; l = int(mem[c+1]); r = int(mem[c-3])
-	@<절 |c|를 |l|의 감시 목록에서 뺀다@>
+	@<Remove |c| from |l|'s watch list@>
 }
 
-@ 자명한 절은 돌아갈 수준까지의 결정 리터럴들을 부정해 모은 것이다. 보통의 절이면
-|learn|에서 군더더기가 아닌 것(도장이 |curstamp|인 것)만 옮기되, 돌아갈 수준의
-리터럴을 처음 만나면 둘째 감시자 자리에 둔다.
+@ A trivial clause consists of the complements of the decision literals, up to the level
+to which we'll return. For an ordinary clause, we copy from |learn| only the literals
+that aren't redundant, namely those whose stamp is |curstamp|. The first one that we find
+on the level of our return goes into the place of the second watcher.
 
-@<배운 절 |c|를 적는다@>=
+@<Store the learned clause |c|@>=
 if mem[c-5] != 0 {
-	panic("sat: 이럴 수는 없다 (bumps)")
+	panic("sat: this can't happen (bumps)")
 }
 mem[c-1] = uint32(learnedSize)
 mems++; mem[c] = uint32(lll)
@@ -1709,10 +1824,10 @@ if trivialLearning {
 		mems++; mem[c+j] = uint32(l)
 	}
 } else {
-	@<군더더기가 아닌 리터럴들을 절 |c|에 옮긴다@>
+	@<Move the nonredundant literals to clause |c|@>
 }
 
-@ @<군더더기가 아닌 리터럴들을...@>=
+@ @<Move the nonredundant literals to clause |c|@>=
 for k, j, jj = 1, 0, 1; k < learnedSize; j++ {
 	mems++; l = learn[j]
 	mems++
@@ -1730,53 +1845,59 @@ for k, j, jj = 1, 0, 1; k < learnedSize; j++ {
 	}
 }
 
-@* 절 재활용.
-충돌이 수천 번 나면 배운 절도 수천 개가 된다. 배운 절은 헛된 길을 피하게 해 주지만
-감시해야 하니 강제를 느리게 한다. 그래서 가끔 쌓인 절에 순위를 매겨 도움보다 해가
-많아 보이는 것들을 솎아 낸다.
+@* Recycling unhelpful clauses.
+After thousands of conflicts we have learned thousands of clauses. They steer us away
+from unproductive paths, but they also slow down the forcing, because we have to watch
+them. Therefore we periodically rank the clauses that have accumulated, and weed out the
+ones that appear to be hurting us more than they help.
 
-커누스는 Audemard와 Simon의 착상을 빌려 점수를 매긴다. 절 |c|의 리터럴들이 트레일의
-서로 다른 수준 $p+q$개에 걸쳐 있고, 그 가운데 $p$개 수준에는 참인 리터럴이 있고
-$q$개 수준의 리터럴은 모두 거짓이라 하자. 그러면 |c|의 ``범위''(range)는
-$p+\alpha q$다. $\alpha=1$이면 이것은 둘이 말한 LBD(literal block distance)다.
-지금 트레일의 어떤 리터럴의 까닭인 절은 반드시 남겨야 하므로 범위를 0으로 둔다.
+Knuth's scores are inspired by Audemard and Simon. Suppose the literals of clause~|c|
+appear on $p+q$ distinct levels of the trail, where there's at least one true literal on
+$p$ of those levels, but all literals on the other $q$ levels are false. Then the
+``range'' of~|c| is $p+\alpha q$. When $\alpha=1$ this is their LBD (literal block
+distance). A clause that's the reason for some literal currently in the trail must be
+kept, so we give it range~0.
 @^Audemard, Gilles@>
 @^Simon, Laurent@>
 
-배운 절이 $h$개면 $h/2$개로 줄이되, 범위가 중앙값보다 작은 것을 남긴다. 중앙값을
-정확히 구할 필요는 없다. 범위를 $\min(\lfloor16(p+\alpha q)\rfloor,255)$로 8비트
-눈금에 올리면 분포를 세어 작은 것들을 쉽게 고를 수 있다.
+If there are $h$ learned clauses, we reduce their number to $h/2$ by retaining those
+whose range lies below the median. The exact median isn't necessary. We scale the range
+to an 8-bit number, $\min(\lfloor16(p+\alpha q)\rfloor,255)$; knowing the distribution of
+the scaled ranges then makes it easy to select the smallest ones.
 
-@<자료 구조@>=
+@<Global declarations@>=
 const (
-	buckets  = 256  // 눈금에 올린 범위의 가짓수
-	badlevel = 16.0 // 이보다 큰 범위는 사실상 무한
+	buckets  = 256  // number of distinct ranges after scaling
+	badlevel = 16.0 // ranges greater than this are essentially infinite
 )
 
-@ @<|Solve|의 지역 변수@>=
+@ @<Local variables of |Solve|@>=
 var (
-	rangedist        []int    // 눈금마다 절의 수
-	asserts          int      // 남겨야 하는 까닭 절의 수
-	minrange         int      // 이번에 본 가장 작은 눈금
-	maxrange         int      // 가장 큰 눈금
-	recyclePoint     int      // 이번 전체 달리기 뒤에 배운 첫 절
-	budget           int      // 재활용 뒤에 남길 절의 수
-	clauseHeap       []uint64 // 활동도로 일부 정렬하는 힙
-	clauseHeapSize   int      // 그 크기
-	accum            uint64   // 힙에 넣을 값
-	nextRecycle      uint64   // 이만큼 배우면 재활용한다
-	recycleBump      uint64   // 다음 재활용까지의 간격
+	rangedist        []int    // how many clauses have a particular scaled range?
+	asserts          int      // how many are reasons that must remain?
+	minrange         int      // the smallest scaled range on this round
+	maxrange         int      // and the largest
+	recyclePoint     int      // the first clause learned after the current full run
+	budget           int      // desired number of learned clauses after recycling
+	clauseHeap       []uint64 // for partially sorting clause activity
+	clauseHeapSize   int      // its maximum size
+	accum            uint64   // an entry to be put into the heap
+	nextRecycle      uint64   // recycle when |totalLearned| reaches this
+	recycleBump      uint64   // interval till the next recycling time
 )
 
-@ 절 |c|의 눈금을 매긴다. |levstamp|의 홀수 칸으로 이미 본 수준을 가려낸다. 여기 올 때
-홀수 칸은 모두 |c|보다 작다. 수준 0에서 참인 리터럴이 있는 절은 영영 만족되므로 눈금
-|buckets+1|을 준다. 원본은 여기서 반복 밖에서 반복 안의 레이블 |its_true|로 뛰어드는데,
-\GO/에서는 안 되므로 그 두 줄을 까닭 절 쪽에 한 번 더 적었다.
+@ Now we compute the scaled range of~|c|. The odd-numbered entries of |levstamp| identify
+the levels that we've already seen; all of them are less than~|c| when we come here. A
+clause that has a literal true at level~0 is permanently satisfied, so it gets the scaled
+range |buckets+1|. At this point the original jumps from outside a loop to the label
+|its_true| inside it. We can't do that in \GO/, so those two lines are repeated in the
+case of a reason clause.
 
-곱셈과 덧셈을 한 연산으로 합치는 FMA가 끼면 부동소수점 결과가 달라질 수 있다.
-\GO/는 명시적인 형 변환이 있는 곳에서는 합치지 않으므로 곱을 |float32(...)|로 감쌌다.
+Floating-point results might differ if a multiplication and an addition are fused into a
+single operation (FMA). \GO/ never fuses across an explicit type conversion; that's why
+the product is wrapped in |float32(...)|.
 
-@<절 |c|의 눈금을 매긴다@>=
+@<Compute the scaled range of |c|@>=
 mems++; l = int(mem[c])
 mems++
 if lmem[l].reason == c {
@@ -1789,7 +1910,7 @@ if lmem[l].reason == c {
 		goto rangeSet
 	}
 } else {
-	@<절 |c|의 수준들을 세어 |p|와 |q|를 얻는다@>
+	@<Count the levels of clause |c| to get |p| and |q|@>
 	v = int(buckets / badlevel * float64(float32(p)+float32(par.Alpha*float32(q-p))))
 	if v >= buckets {
 		v = buckets - 1
@@ -1800,9 +1921,9 @@ if lmem[l].reason == c {
 }
 rangeSet:
 
-@ 여기의 |q|는 앞에서 말한 $p+q$다.
+@ The |q| here is called $p+q$ above.
 
-@<절 |c|의 수준들을 세어...@>=
+@<Count the levels of clause |c| to get |p| and |q|@>=
 p, q = 0, 0
 for k = c + int(mem[c-1]) - 1; k >= c; k-- {
 	mems += 2; l = int(mem[k]); v = vmem[l>>1].value
@@ -1823,12 +1944,15 @@ for k = c + int(mem[c-1]) - 1; k >= c; k-- {
 	}
 }
 
-@ 재활용은 봄맞이 대청소 같은 큰일이다. 먼저 전체 달리기로 모든 변수에 수준과 값을
-붙인다. 그다음 절마다 눈금을 매기고, 수준 0으로 되돌아가면서 새로 배운 절(|c>=recyclePoint|,
-눈금이 없으므로 까닭 절처럼 친다)도 받는다. 마지막으로 배운 절을 크게 줄이면서
-영영 만족된 절과 영영 거짓인 리터럴을 치우고, 감시 목록을 다시 짓는다.
+@ Each recycling pass is a major event, something like spring cleaning. First we make a
+full run, so that every variable has a level and a value. Then we compute the scaled
+range of each clause; and we backtrack to level~0, possibly learning new clauses as we
+go. (Any such clauses have |c>=recyclePoint|. They have no range, so they're treated like
+reasons.) Finally we drastically reduce the set of learned clauses, using this opportunity
+to remove clauses that are permanently satisfied and literals that are permanently false;
+and we rebuild the watch lists.
 
-@<재활용할 눈금들을 매긴다@>=
+@<Compute ranges for clause recycling@>=
 recyclePoint = maxLearned
 minrange, maxrange = buckets, 0
 asserts = 0
@@ -1837,15 +1961,15 @@ for k = 0; k < vars; k++ {
 }
 for h, c = 0, firstLearned; c < maxLearned; h, c = h+1, endc+learnedExtra {
 	mems++; endc = c + int(mem[c-1])
-	@<절 |c|의 눈금을 매긴다@>
-	@<|endc|를 지워진 리터럴들 너머로 옮긴다@>
+	@<Compute the scaled range of |c|@>
+	@<Advance |endc| past the deleted literals@>
 }
 budget = h / 2
 prevLearned = 0
 
-@ 절을 훑을 때마다 쓰는 짧은 반복.
+@ This little loop is used whenever we go through the clauses.
 
-@<|endc|를 지워진 리터럴들...@>=
+@<Advance |endc| past the deleted literals@>=
 for {
 	mems++
 	if mem[endc]&signBit == 0 {
@@ -1854,42 +1978,45 @@ for {
 	endc++
 }
 
-@ @<배운 절의 절반을 재활용한다@>=
-@<데이터베이스를 압축한다@>
-@<감시 목록을 모두 다시 짓는다@>
+@ @<Recycle half of the learned clauses@>=
+@<Compress the database@>
+@<Recompute all the watch lists@>
 recyclePoint = 0
 
-@ 눈금 |j| 이하의 절이 |budget|개를 넘도록 |j|를 정한다. 문턱 눈금에서 남는 몫은
-활동도로 가린다.
+@ We find the smallest |j| for which the clauses of scaled range |j| or less are at least
+|budget| in number. If there are too many, activity scores decide which clauses at the
+threshold must go.
 
-원본의 이 자리에는 버그가 있었다. 배운 절이 모두 까닭 절이거나 수준 0에서 만족되면
-눈금을 받은 절이 없어 |minrange|가 |buckets| 그대로 남는다. 그러면 |buckets|칸짜리
-|rangedist|의 끝 너머 |rangedist[buckets]|를 읽는다. 주소 검사기(AddressSanitizer)를
-붙여 빌드한 원본에 문제 \.{queen-5x5-5}와 선택 \.{j1}을 주면 곧바로 잡혔다. 그래서
-|rangedist|에 늘 0인 칸 하나를 붙여 두었다. 커누스에게 알렸더니 2026년 10월 29일 판에서
-원본도 같은 방법으로 고쳐졌다.
+There used to be a bug at this point in the original. If every learned clause is either a
+reason or satisfied at level~0, no clause receives a scaled range, and |minrange| remains
+equal to |buckets|. Then the program looked at |rangedist[buckets]|, just past the end of
+an array that had |buckets| entries. AddressSanitizer caught this at once, when I compiled
+the original with it and gave it the problem \.{queen-5x5-5} with the option \.{j1}.
+Therefore our |rangedist| has an extra entry, which is always zero. I told Knuth about it,
+and he fixed the original in the same way, in his version of 29 October 2026.
 
-@<데이터베이스를 압축한다@>=
+@<Compress the database@>=
 mems++; j = minrange; sz = asserts + rangedist[j]
 for sz < budget && j < maxrange {
 	j++; mems++; sz += rangedist[j]
 }
 if sz > budget {
-	@<문턱에서 |t=sz-budget|개의 절을 떨어뜨린다@>
+	@<Remove |t=sz-budget| clauses at the threshold@>
 }
 for k = minrange >> 1; k+k <= maxrange; k++ {
 	mems++; rangedist[k+k] = 0; rangedist[k+k+1] = 0
 }
 for h, cc, c = 0, firstLearned, firstLearned; c < maxLearned; c = endc + learnedExtra {
-	@<절 |c|를 |cc|로 옮기거나 버린다@>
+	@<Move clause |c| to |cc|, or discard it@>
 }
 maxLearned = cc; prevLearned = 0
 mems++; mem[maxLearned-learnedExtra] = 0
 
-@ 절을 앞으로 당겨 옮기면서 수준 0에서 거짓인 리터럴은 빼고, 수준 0에서 참인
-리터럴이 있는 절은 통째로 버린다. 지워진 리터럴 칸들도 여기서 0으로 지운다.
+@ As we move the clauses down, we leave out the literals that are false at level~0, and
+we reject every clause that has a literal true at level~0. The cells of deleted literals
+are cleared to zero here as well.
 
-@<절 |c|를 |cc|로...@>=
+@<Move clause |c| to |cc|, or discard it@>=
 mems++; endc = c + int(mem[c-1]); jj = endc
 for {
 	mems++
@@ -1919,66 +2046,73 @@ if k < jj {
 	continue
 }
 h++
-@<절 |cc|를 마무리한다@>
+@<Wrap up clause |cc|@>
 
-@ 활동도 점수는 동점을 가를 때만 쓴다. 그러니 그것을 계산하고 가려내는 수고가
-값어치가 있느냐고 물을 만하다. 커누스는 중앙 눈금에 절이 꽤 몰리는 문제가 적지만
-분명히 있다는 Biere의 말을 따랐다.
+@ Activity scores are used only to break ties. So it's natural to ask whether the effort
+of computing them and sorting through them is worthwhile. Knuth follows the recommendation
+of Biere, who told him that a small but significant number of problems do have a fairly
+large number of clauses at the median range.
 
-원본은 여기서 |jj|가 양수라고 믿었다. 재활용 간격이 아주 짧으면 그 믿음이 깨진다. 눈금
-|j=minrange|에서 남겨야 하는 까닭 절의 수 |asserts|가 |budget| 이상이면
-|t>=rangedist[j]|여서 |jj|가 0 이하가 된다. 선택 \.{j1}을 주면 |clauseHeapSize|가 0이라
-늘 그렇다. 음수인 |jj|로는 옛 판의 힙 세우기 반복이 음수 첨자로 절 힙의 배열 밖을
-읽었다(문제 \.{mutex-fourbits-lemmas-1}에 \.{j2 J1}). 0인 |jj|로는 빈 힙의 초기화되지
-않은 |clause_heap[0]|과 견주고, 그 값에서 나온 주소에 눈금을 썼다. 이것은 배열 안쪽이라
-주소 검사기도 잡지 못한다. 문제 \.{poset-nomax-b-12-minus-one}에 \.{j2 J1}을 주면
-|asserts=budget=3|, |t=rangedist[j]=1|에서 여기에 들고, 최적화해 빌드한 옛 판은
-세그폴트로 죽었다.
+Here the original once took it for granted that |jj| is positive. That's not true when the
+recycling interval is very short. If the number of reasons that must remain, |asserts|, is
+|budget| or more when |j=minrange|, then |t>=rangedist[j]|, and |jj| is zero or negative.
+The option \.{j1} always has this effect, because it makes |clauseHeapSize| zero. When
+|jj| was negative, the heap-ordering loop of the old version used negative subscripts, and
+read outside of the clause heap. (Try \.{mutex-fourbits-lemmas-1} with \.{j2 J1}.) When
+|jj| was zero, the old version compared a clause with the uninitialized |clause_heap[0]| of
+an empty heap, and stored a range at the address that it found there. That address is
+inside the array, so not even AddressSanitizer notices. The problem
+\.{poset-nomax-b-12-minus-one} with options \.{j2 J1} gets here with |asserts=budget=3| and
+|t=rangedist[j]=1|, and the old version, compiled with optimization, died of a segmentation
+fault.
 
-그런 때는 힙을 쓰지 않고 |j|를 하나 줄여 문턱 눈금의 절을 모두 떨어뜨린다. 대개는 그것이
-곧 |t|개이고, 힙 크기가 0일 때만 필요보다 많이 버린다. 원본이 제대로 도는 경우에는 이
-갈래로 들어오지 않으므로 mem 수는 그대로다. 간격이 짧아도 원본이 이 조건에 들지 않은
-실행, 가령 벤치마크 셋에 \.{j10 J5}를 준 실행은 원본과 mem이 같았다. 이것도 커누스에게
-알렸고, 2026년 10월 29일 판이 같은 갈래를 넣었다.
+In such cases we don't use the heap. We simply decrease |j| by~1, thereby rejecting all the
+clauses at the threshold. Usually there are exactly |t| of them; more than necessary are
+rejected only when the size of the heap is zero. This branch is never taken when the
+original worked properly, so the mem counts are unaffected. Runs with short intervals that
+avoided the trouble, for example three benchmarks with \.{j10 J5}, agreed with the original
+to the last mem. I reported this to Knuth too, and his version of 29 October 2026 has the
+same branch.
 
-@<문턱에서 |t=sz-budget|개의...@>=
+@<Remove |t=sz-budget| clauses at the threshold@>=
 t = sz - budget
 jj = min(rangedist[j]-t, clauseHeapSize)
 if jj <= 0 {
 	j--
 } else {
-	@<눈금이 |j|인 절 |jj|개를 절 힙에 넣는다@>
-	@<절 힙을 힙 차례로 세운다@>
-	@<눈금이 |j|인 절 |t|개의 눈금을 |j+1|로 올린다@>
+	@<Put |jj| entries of range |j| into the clause heap@>
+	@<Establish heap order in the clause heap@>
+	@<Increase the range of |t| clauses from |j| to |j+1|@>
 }
 
-@ 절 힙의 값은 활동도가 먼저, 자리가 다음으로 정렬되게 묶는다. 활동도가 똑같이
-낮으면 활발해질 시간이 더 많았던 쪽, 곧 먼저 배운 쪽을 잊는다. 음이 아닌 \KW{float}는
-비트를 정수로 보고 견주어도 크기 차례가 같다.
+@ Entries of the clause heap are packed so that they sort on activity first, location
+second. If two clauses have equally low activity, we prefer to forget the one that has had
+more time to become active, namely the one that was learned earlier. Nonnegative
+\KW{float} numbers can be compared as if their bits were integers.
 
-@<눈금이 |j|인 절 |jj|개를...@>=
+@<Put |jj| entries of range |j| into the clause heap@>=
 for h, c = 0, firstLearned; h < jj; c = endc + learnedExtra {
 	if c >= recyclePoint {
-		panic("sat: 이럴 수는 없다 (rangedist1)")
+		panic("sat: this can't happen (rangedist1)")
 	}
 	mems++; endc = c + int(mem[c-1])
-	@<|endc|를 지워진 리터럴들...@>
+	@<Advance |endc| past the deleted literals@>
 	mems++
 	if int(mem[c-4]) == j {
 		clauseHeap[h] = uint64(mem[c-5])<<32 + uint64(c); h++
 	}
 }
 
-@ @<절 힙을 힙 차례로...@>=
+@ @<Establish heap order in the clause heap@>=
 for h = jj >> 1; h != 0; {
 	q = h + h; h--; p = h
 	mems++; accum = clauseHeap[p]
-	@<|accum|을 절 힙의 |p|에서 내려보낸다@>
+	@<Sift |accum| into the clause heap at |p|@>
 }
 
-@ 여기 올 때 |q=p+p+2|다. 이 힙은 뿌리에 가장 {\it 큰\/} 값이 온다.
+@ At this point |q=p+p+2|. The root of this heap is its {\it largest\/} entry.
 
-@<|accum|을 절 힙의...@>=
+@<Sift |accum| into the clause heap at |p|@>=
 for q <= jj {
 	if q == jj {
 		q--
@@ -1996,13 +2130,14 @@ for q <= jj {
 }
 mems++; clauseHeap[p] = accum
 
-@ 힙에 넣고 멈춘 곳부터 이어서 눈금이 |j|인 절을 더 찾는다. 새로 만난 절이 힙의
-뿌리보다 작으면 그 절을, 아니면 뿌리의 절을 떨어뜨리고 새 절을 힙에 넣는다.
+@ We continue from where we stopped filling the heap, looking for more clauses whose
+scaled range is~|j|. If a new one is less than the root of the heap, it must go. Otherwise
+the clause at the root must go, and the new one takes its place in the heap.
 
-@<눈금이 |j|인 절 |t|개의...@>=
+@<Increase the range of |t| clauses from |j| to |j+1|@>=
 for ; ; c = endc + learnedExtra {
 	if c >= recyclePoint {
-		panic("sat: 이럴 수는 없다 (rangedist2)")
+		panic("sat: this can't happen (rangedist2)")
 	}
 	mems++
 	if int(mem[c-4]) == j {
@@ -2019,19 +2154,21 @@ for ; ; c = endc + learnedExtra {
 				break
 			}
 			p, q = 0, 2
-			@<|accum|을 절 힙의...@>
+			@<Sift |accum| into the clause heap at |p|@>
 		}
 	}
 	mems++; endc = c + int(mem[c-1])
-	@<|endc|를 지워진 리터럴들...@>
+	@<Advance |endc| past the deleted literals@>
 }
 
-@ 여기서는 수준 0에 있다. 남길 절의 리터럴을 |mem[cc]|부터 |mem[kk-1]|까지 옮겼다.
-드물게는 줄이고 나니 크기가 1이 되거나, 0이 되기도 한다. 크기가 1이면 수준 0에서
-강제하고, 0이면 만족할 수 없다. 원본은 크기와 활동도를 이 차례로 적는다. 앞으로 당긴
-칸이 |c|의 머리를 덮었을 수도 있으니 차례를 바꾸면 안 된다.
+@ At this point we're on level~0, and we've just copied the literals of a clause to keep
+into positions |mem[cc]| through |mem[kk-1]|. In rare circumstances the simplifications
+might result in a clause of size~1, or even size~0! If the size is~1, we force its literal
+at level~0; if it's~0, the problem is unsatisfiable. The original stores the size and the
+activity in this order, and we mustn't change it, because the cells that moved down might
+have overwritten the preamble of~|c|.
 
-@<절 |cc|를 마무리한다@>=
+@<Wrap up clause |cc|@>=
 if kk >= cc+2 {
 	mems += 3; mem[cc-1] = uint32(kk - cc); mem[cc-5] = mem[c-5]; cc = kk + learnedExtra
 } else if kk == cc {
@@ -2042,63 +2179,65 @@ if kk >= cc+2 {
 	mems++; trail[eptr] = l; eptr++
 }
 
-@ 감시 목록을 처음부터 다시 짓는다. 입력 절에는 지워진 리터럴이 남아 있을 수 있으므로
-그 너머로 건너뛴다. 원본은 |mem[c+1]|을 읽을 때와 |link1(c)|에 쓸 때 가운데 한 번의
-접근을 아낀다고 보고 셈을 맞춘다.
+@ Now we rebuild the watch lists from scratch. Input clauses may still be followed by
+deleted literals, so we skip over those. For the sake of mem counting, the original
+supposes that one memory access is saved, either when fetching |mem[c+1]| or when storing
+into |link1(c)|.
 
-@<감시 목록을 모두...@>=
+@<Recompute all the watch lists@>=
 for l = 2; l <= maxLit; l++ {
 	mems++; lmem[l].watch = 0
 }
 for c = clauseExtra; c < minLearned; c = endc + clauseExtra {
 	mems++; endc = c + int(mem[c-1])
-	@<절 |c|의 앞 두 리터럴로 감시한다@>
-	@<|endc|를 지워진 리터럴들...@>
+	@<Watch the first two literals of |c|@>
+	@<Advance |endc| past the deleted literals@>
 }
 for c = firstLearned; c < maxLearned; c = endc + learnedExtra {
 	mems++; endc = c + int(mem[c-1])
-	@<절 |c|의 앞 두 리터럴로 감시한다@>
+	@<Watch the first two literals of |c|@>
 }
 
-@ @<절 |c|의 앞 두 리터럴로...@>=
+@ @<Watch the first two literals of |c|@>=
 mems++; l = int(mem[c])
 mems += 3; mem[c-2] = uint32(lmem[l].watch); lmem[l].watch = c
 l = int(mem[c+1])
 mems += 3; mem[c-3] = uint32(lmem[l].watch); lmem[l].watch = c
 
-@* 모두 엮기.
-필요한 장치는 다 갖췄다. 이제 알맞은 때에 움직이게 하면 된다. 원본의 레이블
-|startup|, |proceed|, |confl|, |unsat|, |satisfied|, |all_done|은 이름만 \GO/식으로
-바꿔 그대로 둔다. 원본에서 블록 안에 있던 |prep_clause|와 |store_clause|를 바깥으로
-꺼내려고, 전체 달리기를 마무리하는 코드를 |eptr==vars|를 따지는 블록 밖으로 옮겨
-레이블 |finishFull|을 붙였다.
+@* Putting it all together.
+All the mechanisms that we need are now in place. We just need to set them in motion at
+the proper times. The labels |startup|, |proceed|, |confl|, |unsat|, |satisfied|, and
+|all_done| of the original are retained, with their names in the style of \GO/. In order to
+bring |prep_clause| and |store_clause| out of the blocks where they were hidden, the code
+that finishes a full run has been moved out of the block that tests |eptr==vars|, and it
+has the label |finishFull|.
 
-@<문제를 푼다@>=
+@<Solve the problem@>=
 startup:
 	conflictLevel = 0
 	fullRun = warmupCycles < par.Warmups
 proceed:
 	conflictSeen = false
-	@<지금 수준을 마무리한다; 충돌이면 |goto confl|@>
-	@<한도에 이르렀으면 |goto allDone|@>
+	@<Complete the current level, or |goto confl|@>
+	@<If a limit has been reached, |goto allDone|@>
 	if eptr == vars {
 		if conflictLevel == 0 {
-			@<아직 참이 아닌 가정 리터럴 |l|을 찾는다; 거짓이면 |goto failed|@>
+			@<Find an assumption |l| that isn't yet true; |goto failed| if it's false@>
 			goto satisfied
 		}
 		goto finishFull
 	}
 	if conflictLevel == 0 {
-		@<doomsday와 재활용과 다시 시작을 살핀다@>
+		@<Check for doomsday, recycling, and restarts@>
 	}
-	@<새 수준을 열고 결정 리터럴을 올린다@>
+	@<Begin a new level with the decision literal@>
 	goto proceed
-@<전체 달리기를 마무리한다@>
-@<지금의 충돌을 푼다@>
+@<Finish a full run@>
+@<Resolve the current conflict@>
 
-@ 트레일에 충돌한 리터럴이 없을 때만 이것들을 살핀다.
+@ We look into these matters only when there are no conflicting literals on the trail.
 
-@<doomsday와 재활용과...@>=
+@<Check for doomsday, recycling, and restarts@>=
 if totalLearned >= doomsday {
 	err = ErrDoomsday
 	goto allDone
@@ -2106,21 +2245,21 @@ if totalLearned >= doomsday {
 if totalLearned >= nextRecycle {
 	fullRun = true
 } else if totalLearned >= nextRestart {
-	@<|agility|가 높지 않으면 다시 시작한다@>
+	@<Restart unless |agility| is high@>
 }
 
-@ 결정 리터럴은 까닭이 0이다. 여기 올 때 |lptr|은 |eptr|과 같으므로, 트레일에 올린
-뒤의 |lptr|은 새 리터럴의 자리다. 아직 값이 없는 가정 리터럴이 있으면 그것이 먼저
-결정된다.
+@ The reason for a decision literal is~0. We have |lptr=eptr| when we get here; so after
+the literal has been placed on the trail, |lptr| is its position. If there's an assumption
+literal that has no value yet, it is decided first.
 
-@<새 수준을 열고...@>=
+@<Begin a new level with the decision literal@>=
 if s.trace != nil {
-	@<지금의 트레일을 |trace|에 넘긴다@>
+	@<Hand the current trail to |trace|@>
 }
-@<아직 참이 아닌 가정 리터럴 |l|을 찾는다...@>
+@<Find an assumption |l| that isn't yet true; |goto failed| if it's false@>
 llevel += 2
 if l == 0 {
-	@<다음 결정 리터럴 |l|을 고른다@>
+	@<Choose the next decision literal, |l|@>
 }
 mems++; lmem[l].reason = 0
 nodes++
@@ -2130,21 +2269,23 @@ mems++; vmem[l>>1].tloc = lptr
 vmem[l>>1].value = llevel + l&1
 agility -= agility >> 13
 
-@ 트레일은 안에서 |int|로 두므로 옮겨 담아 넘긴다. 받는 쪽이 간직해도 탈이 없고,
-고리를 걸지 않았으면 이 일은 아예 일어나지 않는다.
+@ Internally the trail consists of |int|s, so we make a copy before handing it over. The
+recipient may keep it without harm. If nobody has asked for the trail, none of this
+happens.
 
-@<지금의 트레일을 |trace|에 넘긴다@>=
+@<Hand the current trail to |trace|@>=
 t := make([]Lit, eptr)
 for i := 0; i < eptr; i++ {
 	t[i] = Lit(trail[i])
 }
 s.trace(llevel>>1, t)
 
-@ 원본은 mem이 한도에 이르렀는지 여기서만 살핀다. 부른 쪽이 |context|를 거두었는지도
-여기서 살피되, 매번 묻지 않고 mem이 $2^{22}$쯤 늘 때마다 묻는다. 이것은 mem을 세지
-않으므로 원본과의 셈에 끼어들지 않는다.
+@ This is the only place where the original checks the limit on mems. We also check here
+whether the caller has cancelled the |context|; but we don't ask every time, only after
+about $2^{22}$ more mems have gone by. The question costs no mems, so it doesn't interfere
+with the counts.
 
-@<한도에 이르렀으면...@>=
+@<If a limit has been reached, |goto allDone|@>=
 if mems >= par.Timeout {
 	err = ErrTimeout
 	goto allDone
@@ -2157,25 +2298,26 @@ if mems >= nextCheck {
 	}
 }
 
-@ @<자료 구조@>=
-const checkEvery = 1 << 22 // |context|를 묻는 mem 간격
+@ @<Global declarations@>=
+const checkEvery = 1 << 22 // mems between looks at the |context|
 
-@ 처음 풀 때만 하는 초기화다. 풀이마다 새로 정하는 값들은 따로 떼어 두었다. 원본에서는
-두 무리가 섞여 있지만 mem을 세는 것은 |leveldat|을 비우는 반복뿐이라, 차례를 바꾸어도
-수가 같다.
+@ Here's the initialization that is done only when we solve for the first time. The values
+that are new for every solve have a section of their own. The original has the two kinds
+mixed together; but mems are counted only by the loop that clears |leveldat|, so the order
+makes no difference to the counts.
 
-@<초기화를 마친다@>=
-@<풀이마다 새로 정하는 값들을 정한다@>
+@<Finish the initialization@>=
+@<Set the values that are new for every solve@>
 recycleBump = par.RecycleBump
 nextRecycle = min(recycleBump, doomsday)
 restartU, restartV, nextRestart = 1, 1, 1
-@<|leveldat|을 비워 둔다@>
+@<Clear |leveldat|@>
 llevel, warmupCycles, lptr = 0, 0, 0
 
-@ |Doomsday|는 이번 풀이에서 배운 절의 수로 따진다. 처음 풀 때는 |totalLearned|가
-0이니 원본과 같다.
+@ |Doomsday| applies to the number of clauses learned during the present solve. The first
+time, |totalLearned| is~0, and we agree with the original.
 
-@<풀이마다 새로 정하는 값들을 정한다@>=
+@<Set the values that are new for every solve@>=
 if par.RandProb >= 1.0 {
 	randProbThresh = 0x80000000
 } else {
@@ -2188,20 +2330,22 @@ nextCheck = checkEvery
 learnedBase = totalLearned
 doomsday = totalLearned + min(par.Doomsday, math.MaxUint64-totalLearned)
 
-@ 원본은 수준 $n$까지 비우고, 그 다음 칸 하나를 더 $-1$로 둔다. 2026년 10월 29일
-판에서 그렇게 바뀌었다. mem은 반복마다 하나, 마지막 대입에 하나다.
+@ The original clears the entries up to level~$n$, and then sets one more entry to $-1$. (It
+has done so since the version of 29 October 2026.) There's one mem for each time around the
+loop, and one for the final assignment.
 
-@<|leveldat|을 비워 둔다@>=
+@<Clear |leveldat|@>=
 for k = 0; k <= vars; k++ {
 	mems++; leveldat[k+k] = -1; leveldat[k+k+1] = 0
 }
 mems++; leveldat[k+k] = -1
 
-@ 트레일에서 아직 보지 않은 리터럴마다 이진 함의와 긴 절 함의를 따라간다. 이진
-함의는 새로 올라온 리터럴에 대해 이미 곧바로 따라갔으므로, |ebptr| 뒤의 것은 다시
-보지 않는다.
+@ For each literal on the trail that we haven't looked at, we follow its binary
+implications and then the nonbinary ones. Binary implications of the literals that we add
+are followed at once; so we needn't look at them again for anything that comes after
+|ebptr|.
 
-@<지금 수준을 마무리한다...@>=
+@<Complete the current level, or |goto confl|@>=
 ebptr = eptr
 for lptr < eptr {
 	mems++; lt = trail[lptr]; lptr++
@@ -2209,17 +2353,18 @@ for lptr < eptr {
 		mems++; lat = lmem[lt].bimpEnd
 		if lat != 0 {
 			l = lt
-			@<|l|의 이진 함의를 전파한다...@>
+			@<Propagate binary implications of |l|; |goto confl| if a conflict arises@>
 		}
 	}
-	@<|lt|의 긴 절 함의를 전파한다...@>
+	@<Propagate nonbinary implications of |lt|; |goto confl| if a conflict arises@>
 }
 
-@ 되추적은 수준 |jumplev| 위의 리터럴들을 트레일에서 걷어 낸다. 값은 |oldval|에
-남겨 두고(위상 저장), 까닭을 지우고, 힙에서 빠진 변수는 다시 넣는다. 아직 긴 절
-함의를 보지 않은 리터럴(|eptr>=lptr|)은 결정할 때 힙에서 꺼낸 적이 없다.
+@ Backtracking removes from the trail all literals above level |jumplev|. We save their
+values in |oldval| (``phase saving''), clear their reasons, and put their variables back
+into the heap if they're missing from it. A literal whose nonbinary implications haven't
+been examined yet (|eptr>=lptr|) has never been taken from the heap by a decision.
 
-@<|jumplev|로 되추적한다@>=
+@<Backtrack to |jumplev|@>=
 mems++; k = leveldat[jumplev+2]
 for eptr > k {
 	eptr--; mems++; l = trail[eptr]; v = l >> 1
@@ -2229,32 +2374,34 @@ for eptr > k {
 	if eptr < lptr {
 		mems++
 		if vmem[v].hloc < 0 {
-			@<|v|를 힙에 넣는다@>
+			@<Put |v| into the heap@>
 		}
 	}
 }
 lptr = eptr
 llevel = jumplev
 
-@ 충돌을 푼다. 수준 0의 충돌이면 만족할 수 없다. 아니면 절을 배우고, 돌아갈 수준으로
-되추적한 뒤, 거짓이던 |lll|을 참으로 올린다. 배운 절이 단위 절이면 까닭 없이 수준 0에
-올라간다. 원본은 이 |agility| 갱신에 32비트 넘침이 이론상 가능한 ``벌레''가 있다고
-적었다. 실제로는 일어나지 않고, 일어나도 큰 해가 없다고 한다.
+@ Now we resolve a conflict. If it's on level~0, the problem is unsatisfiable. Otherwise
+we learn a clause, backtrack to the proper level, and make |lll| true, which was false. If
+the learned clause is a unit clause, |lll| goes to level~0 without a reason. Knuth remarks
+that the updating of |agility| has a known bug, because 32-bit overflow is theoretically
+possible; but it will never occur in practice, and even if it does, it will cause no great
+harm.
 
-@<지금의 충돌을 푼다@>=
+@<Resolve the current conflict@>=
 confl:
 	if llevel == 0 {
 		goto unsat
 	}
 prepClause:
-	@<충돌 절 |c|를 다룬다@>
-	@<배울 절을 줄인다@>
+	@<Deal with the conflict clause |c|@>
+	@<Simplify the learned clause@>
 	if fullRun {
 		goto storeClause
 	}
-	@<|jumplev|로 되추적한다@>
+	@<Backtrack to |jumplev|@>
 	if learnedSize > 1 {
-		@<줄인 절을 배운다@>
+		@<Learn the simplified clause@>
 		mems++; lmem[lll].reason = c
 	} else if s.proof != nil {
 		s.writeProof([]uint32{uint32(lll)}, false)
@@ -2263,20 +2410,22 @@ prepClause:
 	mems++; trail[eptr] = lll; eptr++
 	agility -= agility >> 13
 	agility += 1 << 19
-	@<올릴 몫을 키운다@>
+	@<Bump the bumps@>
 	goto proceed
 
-@ 전체 달리기로 모든 변수에 값이 붙었으면, 기록해 둔 충돌들에서 차례로 배운다. 수준
-$l_i$에서 배운 절 $c_i$는 거기서 거짓이던 리터럴 $u_i$를 더 낮은 수준 $l'_i$에서
-참으로 만든다. 그 가운데 가장 낮은 수준 |minjumplev|로 되추적한다.
+@ After a full run has assigned values to all the variables, we learn from each of the
+recorded conflicts. If clause $c_i$ is learned at level $l_i$, it tells us that some literal
+$u_i$, which was set false there, can be set true at some previous level $l'_i$. We
+backtrack to the minimum of those levels, |minjumplev|.
 
-원본은 충돌마다 |goto prep_clause|로 충돌을 풀러 갔다가 |goto store_clause|로
-반복 한가운데로 돌아온다. 여기서는 그 반복을 레이블 |learnFull|로 풀어 적었다.
+For each conflict the original goes off with |goto prep_clause| to resolve it, and comes
+back into the middle of its loop with |goto store_clause|. Here the loop has been unrolled,
+with the label |learnFull|.
 
-@<전체 달리기를 마무리한다@>=
+@<Finish a full run@>=
 finishFull:
 	if totalLearned >= nextRecycle {
-		@<재활용할 눈금들을 매긴다@>
+		@<Compute ranges for clause recycling@>
 	} else {
 		warmupCycles++
 	}
@@ -2287,24 +2436,25 @@ learnFull:
 		goto learnedFull
 	}
 	mems++; jumplev = conflictLevel; conflictLevel = conflictdat[conflictLevel]
-	@<|jumplev|로 되추적한다@>
+	@<Backtrack to |jumplev|@>
 	mems++; c = leveldat[llevel+1]
 	if c < 0 {
 		mems++; l = -c; ll = conflictdat[llevel+1]
 	}
 	goto prepClause
 storeClause:
-	@<전체 달리기에서 배운 절을 간수한다@>
+	@<Keep the clause learned during a full run@>
 	goto learnFull
 learnedFull:
-	@<전체 달리기의 뒷정리를 한다@>
+	@<Clean up after a full run@>
 	goto startup
 
-@ 전체 달리기에서 나온 자명한 절은 첫 충돌 수준의 것이 아니면 버린다. 더 높은
-수준에서는 쓸모가 없기 때문이다. |minjumplev|에서 배운 리터럴들은 |conflictdat|
-안의 더미로 엮어 둔다. 그 꼭대기가 |nextLearned|다.
+@ Trivial clauses that arise during a full run are ignored unless they're on the first
+conflict level, because they are of no use at higher levels. The literals learned at
+|minjumplev| are linked in a stack within the |conflictdat| array; its top is
+|nextLearned|.
 
-@<전체 달리기에서 배운 절을...@>=
+@<Keep the clause learned during a full run@>=
 if trivialLearning && conflictLevel != 0 {
 	cellsPrelearned -= float64(prelearnedSize)
 	cellsLearned -= float64(learnedSize); totalLearned--; trivials--
@@ -2322,31 +2472,31 @@ if trivialLearning && conflictLevel != 0 {
 			s.writeProof([]uint32{uint32(lll)}, false)
 		}
 	} else {
-		@<줄인 절을 배운다@>
+		@<Learn the simplified clause@>
 		mems++; leveldat[llevel+1] = c
 	}
 }
 
-@ 재활용하는 길이었으면 수준 0까지 내려간다.
+@ If we're on our way to recycling, we go down to level~0.
 
-@<전체 달리기의 뒷정리를...@>=
+@<Clean up after a full run@>=
 if recyclePoint != 0 {
 	jumplev = 0
 } else {
 	jumplev = minjumplev
 }
-@<|jumplev|로 되추적한다@>
+@<Backtrack to |jumplev|@>
 if jumplev == minjumplev {
-	@<|minjumplev|에서 배운 리터럴들을 트레일 끝에 놓는다@>
+	@<Place the literals learned at |minjumplev| at the end of the trail@>
 }
-@<올릴 몫을 키운다@>
+@<Bump the bumps@>
 if recyclePoint != 0 {
-	@<배운 절의 절반을 재활용한다@>
+	@<Recycle half of the learned clauses@>
 	recycleBump += par.RecycleInc
 	nextRecycle = min(totalLearned+recycleBump, doomsday)
 }
 
-@ @<|minjumplev|에서 배운 리터럴들을...@>=
+@ @<Place the literals learned at |minjumplev| at the end of the trail@>=
 for nextLearned != 0 {
 	mems++; lll = conflictdat[nextLearned+1]
 	mems++; c = leveldat[nextLearned+1]
@@ -2356,13 +2506,13 @@ for nextLearned != 0 {
 	mems++; trail[eptr] = lll; eptr++
 }
 
-@ Biere의 권고를 따라, 값이 최근에 많이 뒤집히면(|agility|가 높으면) 다시 시작하지
-않는다. 다음 다시 시작까지가 멀수록 문턱이 높다. 간격은 Knuth와 Luby의 ``주저하는
-두 배'' 수열 $1,1,2,1,1,2,4,1,\ldots$을 따른다. |restartU|와 |restartV|가 그 수열을
-만든다.
+@ Following the advice of Biere, we don't restart when there's lots of agility (recent
+flips of variables). The threshold is higher when the time to the next restart is longer.
+The intervals follow the ``reluctant doubling'' sequence of Knuth and Luby,
+$1,1,2,1,1,2,4,1,\ldots\,$, which is generated by |restartU| and |restartV|.
 @^Biere, Armin@>
 
-@<|agility|가 높지 않으면...@>=
+@<Restart unless |agility| is high@>=
 if restartU&-restartU == restartV {
 	restartU++; restartV = 1; restartThresh = restartPsi
 } else {
@@ -2370,16 +2520,17 @@ if restartU&-restartU == restartV {
 }
 nextRestart = min(totalLearned+uint64(restartV), doomsday)
 if uint64(agility) <= restartThresh {
-	@<리터럴들을 흘려보낸다@>
+	@<Flush literals@>
 }
 
-@ 수준 0까지 다 되돌리는 대신 van der Tak, Ramos, Heule의 권고를 따른다. 새 변수가
-트레일에 들어갈 첫 수준으로만 돌아간다. 그 새 변수는 값이 없는 변수 가운데 활동도가
-가장 큰 것이다. 되추적할 필요가 아예 없을 때도 있다. 커누스는 책에서 이것을 ``다시
-시작''이 아니라 ``흘려보내기''(flushing)라 부르기로 했다.
+@ Instead of backing up all the way to level~0, we follow the advice of van~der~Tak,
+Ramos, and Heule: We return to the first level for which a new variable will enter the
+trail. That new variable is the one with maximum activity among all that have no value.
+Sometimes no backtracking is required at all. Knuth decided to call this ``flushing,'' not
+``restarting,'' in his book.
 @^Heule, Marijn Johannes Hendrikus@>
 
-@<리터럴들을 흘려보낸다@>=
+@<Flush literals@>=
 actualRestarts++
 if llevel != 0 {
 	for {
@@ -2388,7 +2539,7 @@ if llevel != 0 {
 		if vmem[v].value == unset {
 			break
 		}
-		@<|v|를 힙에서 지운다@>
+		@<Delete |v| from the heap@>
 	}
 	mems++; av = vmem[v].activity
 	for jumplev = 0; jumplev < llevel; jumplev += 2 {
@@ -2399,91 +2550,100 @@ if llevel != 0 {
 		}
 	}
 	if jumplev < llevel {
-		@<|jumplev|로 되추적한다@>
+		@<Backtrack to |jumplev|@>
 	}
 }
 warmupCycles = 0
 goto startup
 
-@ @<|Solve|의 지역 변수@>=
+@ @<Local variables of |Solve|@>=
 var (
-	warmupCycles              int    // 다시 시작한 뒤의 전체 달리기 수
-	nextLearned               int    // |minjumplev|에서 배운 리터럴 더미의 꼭대기
-	minjumplev                int    // 전체 달리기 뒤 돌아갈 수준
-	restartU, restartV        int    // 주저하는 두 배 수열
-	restartThresh, restartPsi uint64 // 다시 시작하는 |agility| 문턱
-	nextRestart               uint64 // 이만큼 배우면 다시 시작을 살핀다
-	actualRestarts            uint64 // 실제로 다시 시작한 수
-	nextCheck                 uint64 // 다음에 |context|를 물을 mem
+	warmupCycles              int    // full runs made since the last restart
+	nextLearned               int    // top of stack of literals learned at |minjumplev|
+	minjumplev                int    // level to which we'll return after a full run
+	restartU, restartV        int    // generators for the reluctant doubling sequence
+	restartThresh, restartPsi uint64 // agility threshold for restarting
+	nextRestart               uint64 // consider a restart when |totalLearned| reaches this
+	actualRestarts            uint64 // how many times did we actually restart?
+	nextCheck                 uint64 // look at the |context| when |mems| reaches this
 )
 
-@* 가정 리터럴.
-여기서부터는 원본에 없는 것이다. 점진적 풀이를 쓰는 프로그램은 흔히 같은 절들에 조건을
-조금씩 바꿔 가며 묻는다. ``$x$가 참이고 $y$가 거짓이면 만족할 수 있는가?'' 조건을 단위
-절로 보태면 다음 물음에서 거둘 수가 없다. 그래서 E\'en과 S\"orensson은 MiniSat에
-{\it 가정 리터럴\/}(assumption)을 두었다. 가정은 절이 아니라, 푸는 동안 맨 아래
-수준들에서 억지로 내리는 결정이다. 결정일 뿐이니 배운 절은 가정에 기대지 않고, 다음
-물음에서도 그대로 쓸 수 있다.
+@* Assumption literals.
+From here on we have things that the original doesn't. A program that solves
+incrementally often asks about the same clauses under slightly different conditions: ``Are
+they satisfiable if $x$ is true and $y$ is false?'' If such conditions were added as unit
+clauses, we couldn't withdraw them before the next question. Therefore E\'en and
+S\"orensson gave MiniSat its {\it assumptions}. An assumption isn't a clause; it's a
+decision that we're obliged to make, on one of the lowest levels, while we solve. Since
+it's only a decision, no learned clause depends on it, and the learned clauses remain valid
+for the next question.
 @^E\'en, Niklas@>
 @^S\"orensson, Niklas@>
 
-|Solve|는 가변 인자로 가정들을 받는다. 가정 아래에서 만족할 수 없으면 |Unsat|을 돌려주고,
-|Failed|는 주어진 가정들 가운데 그 결론에 책임이 있는 것들을 알려 준다. |Failed|가
-비어 있으면 가정과 상관없이 만족할 수 없다는 뜻이다. 거꾸로는 아니다. 절만으로 만족할 수
-없음을 증명하기 전에 거짓인 가정을 먼저 만나면 그 가정을 탓하기 때문이다.
+|Solve| takes any number of assumptions as its final arguments. If the problem is
+unsatisfiable under the assumptions, it returns |Unsat|, and |Failed| tells which of the
+assumptions are responsible for that conclusion. If |Failed| returns nothing, the problem
+is unsatisfiable regardless of the assumptions. The converse isn't true: If we meet a false
+assumption before we've proved that the clauses alone are unsatisfiable, we blame the
+assumption.
 
-mem은 원본과 같은 방식으로 센다. 견줄 원본은 없지만 |Timeout|이 같은 잣대로 들어야 하기
-때문이다. 가정이 없으면 여기 보탠 코드는 mem을 하나도 세지 않는다.
+Mems are counted in the same way as in the original. There's no original to compare with,
+but |Timeout| should be measured by the same yardstick. The code added here costs no mems
+at all when there are no assumptions.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) Failed() []Lit { return slices.Clone(s.failed) }
 
-@ 가정도 절의 리터럴처럼 이 솔버의 것이어야 한다.
+@ Like the literals of a clause, the assumptions must belong to this solver.
 
-@<가정 리터럴들을 확인한다@>=
+@<Check the assumption literals@>=
 s.failed = nil
 for _, a := range assumptions {
 	if v := a.Var(); v == 0 || v >= len(s.names) {
-		panic(fmt.Sprintf("sat: 없는 변수의 가정 %d", uint32(a)))
+		panic(fmt.Sprintf("sat: assumption %d of a nonexistent variable", uint32(a)))
 	}
 }
 asm, ai, acheck = assumptions, 0, make([]int, len(assumptions))
 
-@ @<|Solve|의 지역 변수@>=
+@ @<Local variables of |Solve|@>=
 var (
-	asm    []Lit // 가정들
-	ai     int   // 살핀 가정의 수
-	acheck []int // 가정들이 모두 참이 된 수준
+	asm    []Lit // the assumptions
+	ai     int   // how many have been examined?
+	acheck []int // levels at which they've all become true
 )
 
-@ 가정은 결정 리터럴을 고르기 직전에 살핀다. 가정을 차례로 보되, 이미 참이면 건너뛰고,
-값이 없으면 그것을 결정 리터럴로 삼고, 거짓이면 가정 아래에서 만족할 수 없다.
+@ We look at the assumptions just before choosing a decision literal. We take them in
+order: If an assumption is already true, we skip it; if it has no value, it becomes the
+decision literal; and if it's false, the problem is unsatisfiable under the assumptions.
 
-MiniSat은 이미 참인 가정에도 빈 수준을 하나씩 열어 수준 번호와 가정 번호를 맞춘다.
-여기서는 그럴 수 없다. \.{SAT13}은 수준마다 첫 리터럴이 결정이라고 믿기
-때문이다(자명한 절과 흘려보내기가 |trail[leveldat[k]]|를 읽는다). 그래서 따로 적어 둔다.
-|acheck[i]|는 가정 |asm[0]|부터 |asm[i]|까지가 모두 참이 된 가장 높은 수준의 두 배다.
-|ai|개를 살핀 뒤 되추적이 그 가운데 몇을 풀어 주었다면 |acheck[ai-1]|이 지금 수준보다
-높을 것이니, |ai|를 줄여 다시 살핀다.
+MiniSat begins an empty level for an assumption that's already true, so that level numbers
+agree with assumption numbers. We can't do that, because \.{SAT13} believes that the first
+literal of every level is a decision. (Trivial clauses and flushing look at
+|trail[leveldat[k]]|.) So we keep a separate record: |acheck[i]| is twice the highest level
+needed to make all of the assumptions |asm[0]| through |asm[i]| true. If backtracking has
+undone some of the |ai| assumptions that were examined, |acheck[ai-1]| will be higher than
+the current level; then we decrease |ai|, and examine them again.
 
-그러면 가정을 살피는 동안 트레일의 결정은 모두 가정이다. 가정이 아닌 결정은 가정을 모두
-살핀 뒤에야 내리고, 그 뒤로 |ai|가 줄어드는 것은 그 결정보다 낮게 되추적했을 때뿐이기
-때문이다. 책임질 가정을 모을 때 이 성질을 쓴다.
+It follows that, whenever we're examining assumptions, all decisions on the trail are
+assumptions. For we don't make any other decision until all of the assumptions have been
+examined; and after that, |ai| decreases only if we've backtracked to a level below that
+decision. This property will be used when we look for the assumptions to blame.
 
-@<아직 참이 아닌 가정 리터럴 |l|을 찾는다; 거짓이면 |goto failed|@>=
+@<Find an assumption |l| that isn't yet true; |goto failed| if it's false@>=
 l = 0
 for ai > 0 && acheck[ai-1] > llevel {
 	ai--
 }
 for ; ai < len(asm); ai++ {
-	@<가정 |asm[ai]|를 살핀다; 값이 없으면 |l|에 두고 |break|@>
+	@<Look at the assumption |asm[ai]|; if it's unset, make it |l| and |break|@>
 }
 
-@ 전체 달리기에서 충돌을 이미 기록했다면(|conflictLevel!=0|) 트레일이 어긋나 있을 수
-있다. 그때 거짓인 가정은 믿을 수 없으니 건너뛰고 지금 수준을 적어 둔다. 전체 달리기가
-끝나면 첫 충돌 수준보다 낮게 되추적하므로 그 가정은 다시 살피게 된다.
+@ If a conflict has been recorded during a full run (|conflictLevel!=0|), the trail may be
+inconsistent. Then we can't trust a false assumption; so we skip it, and record the current
+level. At the end of the full run we'll backtrack to a level below the first conflict, and
+that assumption will be examined again.
 
-@<가정 |asm[ai]|를...@>=
+@<Look at the assumption |asm[ai]|; if it's unset, make it |l| and |break|@>=
 t = 0
 if ai > 0 {
 	t = acheck[ai-1]
@@ -2503,13 +2663,14 @@ if (v^u)&1 == 0 {
 	acheck[ai] = max(t, llevel)
 }
 
-@ 가정 |l|이 거짓으로 드러났다. $\bar l$의 까닭을 트레일에서 거슬러 올라가며 거기 쓰인
-결정들을 모으면, 그것이 책임이 있는 가정들이다. MiniSat의 |analyzeFinal|과 같은 일이다.
-충돌에서 배울 때의 도장을 빌려 쓰되 분해한 절은 만들지 않는다. 수준 0의 리터럴은 가정
-없이도 참이니 따라가지 않는다.
+@ The assumption |l| has turned out to be false. If we trace the reasons for $\bar l$ back
+through the trail, and gather the decisions that were used, those are the assumptions to
+blame. MiniSat's |analyzeFinal| does the same thing. We borrow the stamps that are used
+when learning from a conflict, but we don't construct the resolved clause. Literals on
+level~0 are true without any assumptions, so we don't follow them.
 
-@<실패한 가정 |l|에...@>=
-@<|curstamp|를 새 값으로...@>
+@<Find the assumptions responsible for the failure of |l|@>=
+@<Bump |curstamp| to a new value@>
 mems++; vmem[l>>1].stamp = curstamp
 if llevel != 0 {
 	mems++; t = leveldat[2]
@@ -2519,38 +2680,39 @@ if llevel != 0 {
 		if vmem[ll>>1].stamp != curstamp {
 			continue
 		}
-		@<|ll|의 까닭에 든 리터럴들에 도장을 찍는다@>
+		@<Stamp the literals in the reason for |ll|@>
 	}
 }
-@<도장이 찍힌 가정들을 |s.failed|에 모은다@>
+@<Gather the stamped assumptions into |s.failed|@>
 
-@ 결정이면 도장을 |curstamp+1|로 바꾸어 책임이 있다는 표를 남긴다.
+@ The stamp of a decision is changed to |curstamp+1|, to show that it's responsible.
 
-@<|ll|의 까닭에 든...@>=
+@<Stamp the literals in the reason for |ll|@>=
 mems++; c = lmem[ll].reason
 if c == 0 {
 	mems++; vmem[ll>>1].stamp = curstamp + 1
 } else if c < 0 {
 	lll = -c
-	@<수준 0이 아니면 |lll|의 변수에 도장을 찍는다@>
+	@<Stamp the variable of |lll| unless it's at level 0@>
 } else {
 	mems++; sz = int(mem[c-1])
 	for k = c + sz - 1; k > c; k-- {
 		mems++; lll = int(mem[k])
-		@<수준 0이 아니면...@>
+		@<Stamp the variable of |lll| unless it's at level 0@>
 	}
 }
 
-@ @<수준 0이 아니면...@>=
+@ @<Stamp the variable of |lll| unless it's at level 0@>=
 mems++
 if vmem[lll>>1].value&^1 != 0 {
 	mems++; vmem[lll>>1].stamp = curstamp
 }
 
-@ 주어진 차례대로 모으고, 같은 가정이 두 번 있으면 한 번만 넣는다. 거짓으로 드러난 |l|
-자신은 늘 들어간다. 같은 수의 두 리터럴을 함께 가정했다면 둘 다 들어간다.
+@ We gather them in the order they were given, and if the same assumption was given twice
+we include it only once. The literal |l| that turned out to be false is always included. If
+two complementary literals were assumed, both of them are there.
 
-@<도장이 찍힌 가정들을...@>=
+@<Gather the stamped assumptions into |s.failed|@>=
 for i = 0; i < len(asm); i++ {
 	u = int(asm[i]); v = u >> 1
 	mems++
@@ -2564,31 +2726,34 @@ for i = 0; i < len(asm); i++ {
 	s.failed = append(s.failed, Lit(u))
 }
 
-@* 풀이 사이에 간직하기.
-|Solve|를 다시 부르면 처음부터 새로 짓지 않고 지난 풀이의 상태를 이어 쓴다. 배운 절,
-변수의 활동도와 옛 값, 수준 0에서 참이 된 리터럴, 재활용과 다시 시작의 일정, 난수열이
-모두 이어진다. 배운 절과 수준 0의 리터럴은 입력 절만으로 따라 나오는 것이니 절을 더
-보태도 여전히 참이다. 가정은 결정일 뿐이므로 거기에 기댄 것도 없다.
+@* From one solve to the next.
+When |Solve| is called again, it doesn't start from scratch; it continues with the state
+of the previous solve. Learned clauses, the activities and old values of the variables,
+the literals that became true on level~0, the schedules for recycling and restarting, and
+the sequence of random numbers are all carried over. Learned clauses and the literals of
+level~0 are consequences of the input clauses alone, so they remain true when more clauses
+are added. And nothing depends on the assumptions, which were only decisions.
 
-그래서 솔버는 풀고 난 뒤 커누스의 전역 변수들을 |cdclState|에 담아 두고, 다음 |Solve|는
-그것들을 지역 변수로 도로 불러온다. 조각(slice)은 참조이므로 담고 부르는 품이 작다.
-원본의 코드가 지역 변수를 그대로 쓰니 손댈 곳도 없다. 필드를 곧바로 쓰지 않는 까닭이
-하나 더 있다. \GO/ 컴파일러는 지역 변수를 레지스터에 둘 수 있지만, 필드에 닿으려면 늘
-포인터를 거쳐야 한다.
+So the solver puts Knuth's global variables into a |cdclState| when it has finished, and the
+next |Solve| brings them back into local variables. It takes little effort to put them away
+and to bring them back, because slices are references. The original's code uses the local
+variables as it did before, so nothing in it has to change. There's another reason for not
+using the fields directly: The \GO/ compiler can keep a local variable in a register, but a
+field must always be reached through a pointer.
 
-@<자료 구조@>=
+@<Global declarations@>=
 type cdclState struct {
-	key                  Params // |Timeout|과 |Doomsday|를 0으로 둔 매개변수
-	unsat                bool   // 가정 없이도 만족할 수 없는가
+	key                  Params // parameters, with |Timeout| and |Doomsday| zeroed
+	unsat                bool   // unsatisfiable even without assumptions?
 	rng                  *gbflip.RNG
 	vars, clauses, cells int
 	bytes                uint64
-	@<|cdclState|의 필드@>
+	@<Fields of |cdclState|@>
 }
 
-@ 나머지 필드는 |Solve|의 같은 이름의 지역 변수를 담는다.
+@ The remaining fields hold the local variables of |Solve| that have the same names.
 
-@<|cdclState|의 필드@>=
+@<Fields of |cdclState|@>=
 mem, bmem                             []uint32
 memsize, minLearned, firstLearned     int
 maxLearned, maxCellsUsed, maxLit      int
@@ -2606,30 +2771,32 @@ clauseHeap                            []uint64
 warmupCycles, restartU, restartV      int
 restartThresh, nextRestart            uint64
 
-@ @<|Solve|의 지역 변수@>=
+@ @<Local variables of |Solve|@>=
 var (
-	key           Params // 상태를 이어 쓸 수 있는지 가르는 매개변수
-	unsatisfiable bool   // 가정 없이도 만족할 수 없는가
-	learnedBase   uint64 // 이번 풀이를 시작할 때의 |totalLearned|
-	doomsday      uint64 // 이번 풀이에서 배운 절 수의 한도
+	key           Params // tells whether a state can be used again
+	unsatisfiable bool   // unsatisfiable even without assumptions?
+	learnedBase   uint64 // |totalLearned| at the beginning of this solve
+	doomsday      uint64 // the limit on |totalLearned| for this solve
 )
 
-@ 간직한 상태를 버리고 처음부터 짓는 때가 둘 있다. |mem|이 모자랐으면 상태가 반쯤 고쳐진
-채일 수 있으니 버린다. 매개변수를 바꾸었어도 버린다(|Solve|의 뼈대가 |key|를 견준다).
-다만 |Timeout|과 |Doomsday|는 풀이마다 새로 정하는 한도이므로 바꾸어도 이어 쓴다.
-그러니 다른 매개변수를 한 번 바꾸었다 되돌리면 원본과 같은 mem 수를 다시 볼 수 있다.
+@ There are two cases in which we discard the state and build everything anew. If |mem| was
+too small, the state might be only half updated, so we throw it away. And we don't use it if
+the parameters have changed; the skeleton of |Solve| compares the |key|. But |Timeout| and
+|Doomsday| are limits that can be set afresh for every solve, so changing them does no
+harm. Thus, if you change some other parameter, solve, and change it back, you'll see the
+same mem counts as the original's once again.
 
-@<풀이의 상태를 간직한다@>=
+@<Keep the state of the solver@>=
 if err == ErrMemory {
 	s.state = nil
 } else {
 	s.state = &cdclState{key: key, unsat: unsatisfiable, rng: rng,
 		vars: vars, clauses: clauses, cells: cells, bytes: bytes,
-		@<|cdclState|의 필드를 채운다@>
+		@<Fill in the fields of |cdclState|@>
 	}
 }
 
-@ @<|cdclState|의 필드를 채운다@>=
+@ @<Fill in the fields of |cdclState|@>=
 mem: mem, bmem: bmem, memsize: memsize, minLearned: minLearned,
 firstLearned: firstLearned, maxLearned: maxLearned,
 maxCellsUsed: maxCellsUsed, maxLit: maxLit, lmem: lmem, vmem: vmem,
@@ -2643,22 +2810,23 @@ recycleBump: recycleBump, clauseHeap: clauseHeap,
 warmupCycles: warmupCycles, restartU: restartU, restartV: restartV,
 restartThresh: restartThresh, nextRestart: nextRestart,
 
-@ 이어 쓸 때는 상태를 불러오고, 수준 0으로 되돌아가고, 절이나 변수가 새로 들어왔으면
-다시 짓는다. 만족할 수 없음이 이미 드러났으면 절을 더 보태도 마찬가지이니 곧바로 답한다.
+@ To continue, we retrieve the state, go back to level~0, and rebuild if there are new
+clauses or variables. If the problem is already known to be unsatisfiable, additional
+clauses can't change that, so we answer at once.
 
-@<간직한 상태로 풀이를 준비한다@>=
-@<간직한 상태를 불러온다@>
+@<Prepare to solve from the state that we kept@>=
+@<Retrieve the state that we kept@>
 if unsatisfiable {
 	goto unsat
 }
-@<수준 0으로 되돌아간다@>
+@<Go back to level 0@>
 if vars != s.NumVars() || cells != len(s.cells) {
-	@<새 절과 새 변수를 들여 다시 짓는다@>
+	@<Rebuild with the new clauses and variables@>
 }
 imems, mems = mems, 0
-@<풀이마다 새로 정하는 값들을 정한다@>
+@<Set the values that are new for every solve@>
 
-@ @<간직한 상태를 불러온다@>=
+@ @<Retrieve the state that we kept@>=
 d := s.state
 unsatisfiable, rng, vars, clauses, cells = d.unsat, d.rng, d.vars, d.clauses, d.cells
 bytes, mem, bmem, memsize = d.bytes, d.mem, d.bmem, d.memsize
@@ -2673,28 +2841,32 @@ totalLearned, nextRecycle, recycleBump = d.totalLearned, d.nextRecycle, d.recycl
 warmupCycles, restartU, restartV = d.warmupCycles, d.restartU, d.restartV
 restartThresh, nextRestart = d.restartThresh, d.nextRestart
 
-@ 지난 풀이는 어느 수준에서든 멈췄을 수 있다. 멈추는 곳은 늘 강제를 마친 뒤이므로 수준
-0의 리터럴은 모두 전파되어 있다. 해를 찾았다면 모든 변수에 값이 있는데, 수준 0으로
-되추적하면 그 값들이 |oldval|에 남는다. 그러니 다음 풀이는 지난 해 가까이에서 찾기
-시작한다. 해를 하나씩 막는 절을 더해 가며 모두 세는 프로그램에 딱 맞는 성질이다.
+@ The previous solve might have stopped on any level. But it always stopped when the
+forcing was complete, so all literals of level~0 have been propagated. If it found a
+solution, every variable has a value; and when we backtrack to level~0, those values remain
+in |oldval|. Hence the next solve begins its search near the previous solution. That's just
+the right property for a program that counts all solutions by adding a clause to exclude
+each one.
 
-@<수준 0으로 되돌아간다@>=
+@<Go back to level 0@>=
 if llevel != 0 {
 	jumplev = 0
-	@<|jumplev|로 되추적한다@>
+	@<Backtrack to |jumplev|@>
 }
 
-@ 절이나 변수가 새로 들어왔으면 다시 짓는다. 이진 함의 |bmem|은 리터럴마다 빈틈 없이
-붙은 구간이라 사이에 끼워 넣을 수 없다. 입력 절은 |mem|에서 배운 절보다 앞에 있어야
-재활용이 건드리지 않는다. 그러니 가장 곧은 길은 원본의 짓는 절들을 한 번 더 돌리는 것이다.
-활동도와 옛 값, 힙의 차례는 그대로 두고, 배운 절은 새 |mem|의 뒤쪽으로 옮겨 심고, 수준
-0의 리터럴은 트레일에 되돌린다. 조금씩 보태며 자주 푼다면 짓는 품이 들지만, 원본의
-코드를 그대로 쓸 수 있다는 값어치가 더 크다고 보았다.
+@ If there are new clauses or variables, we rebuild. The binary implications of each
+literal are adjacent in |bmem|, without gaps, so we can't insert anything between them. And
+the input clauses must precede the learned clauses in |mem|, so that recycling won't touch
+them. Therefore the most straightforward approach is to run the original's setup code once
+more. We keep the activities, the old values, and the order of the heap; we transplant the
+learned clauses to the latter part of the new |mem|; and we put the literals of level~0 back
+on the trail. Rebuilding takes time if we solve often and add only a little each time; but I
+decided that it's worth more to be able to use the original's code as it is.
 
-되돌린 리터럴은 |lptr=0|부터 모두 다시 전파한다. 새 입력 절이 그 리터럴들의 부정을
-감시하고 있을지도 모르기 때문이다.
+The literals that we put back are all propagated again, starting with |lptr=0|, because new
+input clauses might be watching their complements.
 
-@<새 절과 새 변수를 들여 다시 짓는다@>=
+@<Rebuild with the new clauses and variables@>=
 zero = append(zero[:0], trail[:eptr]...)
 for _, l = range zero {
 	mems++; vmem[l>>1].value = unset
@@ -2702,29 +2874,29 @@ for _, l = range zero {
 oldMem, oldFirst, oldMax = mem, firstLearned, maxLearned
 vars, clauses, cells = s.NumVars(), s.clauses, len(s.cells)
 bytes = uint64(vars+1)*40 + uint64(vars)*4
-@<새 변수들을 |vmem|과 힙에 들인다@>
-@<다른 주 배열들을 마련한다@>
-@<임시 칸들을 |mem|, |bmem|, |trail|로 옮긴다@>
-@<보조 배열들을 마련한다@>
-@<|leveldat|을 비워 둔다@>
+@<Bring the new variables into |vmem| and the heap@>
+@<Allocate the other main arrays@>
+@<Copy all the temporary cells to |mem|, |bmem|, and |trail|@>
+@<Allocate the auxiliary arrays@>
+@<Clear |leveldat|@>
 for _, l = range zero {
-	@<리터럴 |l|을 수준 0의 트레일에 올린다...@>
+	@<Define |l| at level 0; |goto unsat| if it's contradictory@>
 }
-@<간직한 배운 절들을 새 |mem|에 옮겨 심는다@>
+@<Transplant the learned clauses that we kept into the new |mem|@>
 lptr, prevLearned = 0, 0
 
-@ @<|Solve|의 지역 변수@>=
+@ @<Local variables of |Solve|@>=
 var (
-	zero             []int    // 떼어 둔 수준 0의 리터럴들
-	oldMem           []uint32 // 옮겨 심을 배운 절이 든 옛 |mem|
-	oldFirst, oldMax int      // 옛 |mem|에서 배운 절의 구간
+	zero             []int    // the literals of level 0, set aside
+	oldMem           []uint32 // the old |mem|, with clauses to transplant
+	oldFirst, oldMax int      // where the learned clauses are in |oldMem|
 )
 
-@ 새 변수는 원본이 처음에 하던 대로 활동도 0과 무작위 처음 값으로 힙에 넣는다. 활동도가
-0이니 힙의 맨 끝에 붙는다.
+@ New variables enter the heap with zero activity and a random initial value, as in the
+original. Since their activity is zero, they go to the very end of the heap.
 
-@<새 변수들을 |vmem|과 힙에 들인다@>=
-@<|trueProbThresh|를 정한다@>
+@<Bring the new variables into |vmem| and the heap@>=
+@<Compute |trueProbThresh|@>
 for k = len(vmem); k <= vars; k++ {
 	mems++; vmem = append(vmem, variable{value: unset, tloc: -1, oldval: 1})
 	heap = append(heap, 0)
@@ -2735,15 +2907,16 @@ for k = len(vmem); k <= vars; k++ {
 			vmem[v].oldval = 0
 		}
 	}
-	@<|v|를 힙에 넣는다@>
+	@<Put |v| into the heap@>
 }
 
-@ 배운 절을 하나씩 새 |mem|의 뒤에 옮긴다. 재활용의 압축과 같은 방법으로, 수준 0에서
-거짓인 리터럴은 빼고 참인 리터럴이 있는 절은 버린다. 크기가 1로 줄면 수준 0에서
-강제하고, 0이 되면 만족할 수 없다. 활동도는 그대로 옮기고, 범위는 다음 재활용이 새로
-매긴다.
+@ We move the learned clauses, one by one, to the end of the new |mem|. We do it as we did
+when compressing the database: Literals that are false at level~0 are left out, and clauses
+that have a true literal are discarded. If the size of a clause drops to~1, its literal is
+forced at level~0; if it drops to~0, the problem is unsatisfiable. The activity goes along
+with the clause. The range will be computed anew by the next recycling pass.
 
-@<간직한 배운 절들을...@>=
+@<Transplant the learned clauses that we kept into the new |mem|@>=
 for q = oldFirst; q < oldMax; q = endc + learnedExtra {
 	mems++; endc = q + int(oldMem[q-1]); jj = endc
 	for {
@@ -2753,13 +2926,13 @@ for q = oldFirst; q < oldMax; q = endc + learnedExtra {
 		}
 		endc++
 	}
-	@<옛 절 |q|를 |maxLearned|에 옮기거나 버린다@>
+	@<Move the old clause |q| to |maxLearned|, or discard it@>
 }
 mems++; mem[maxLearned-learnedExtra] = 0
 
-@ @<옛 절 |q|를...@>=
+@ @<Move the old clause |q| to |maxLearned|, or discard it@>=
 c = maxLearned
-@<|mem|에 절 |q|가 들어갈 자리를 마련한다@>
+@<Make room for clause |q| in |mem|@>
 for kk, k = c, q; k < jj; k++ {
 	mems++; l = int(oldMem[k])
 	mems++; v = vmem[l>>1].value
@@ -2776,18 +2949,18 @@ if k < jj {
 }
 if kk >= c+2 {
 	mems += 3; mem[c-1] = uint32(kk - c); mem[c-5] = oldMem[q-5]; mem[c-4] = 0
-	@<절 |c|의 앞 두 리터럴로 감시한다@>
+	@<Watch the first two literals of |c|@>
 	maxLearned = kk + learnedExtra
 } else if kk == c {
 	goto unsat
 } else {
 	mems++; l = int(mem[c])
-	@<리터럴 |l|을 수준 0의 트레일에 올린다...@>
+	@<Define |l| at level 0; |goto unsat| if it's contradictory@>
 }
 
-@ 배운 절을 적을 때와 같은 방법으로 자리를 늘린다.
+@ We make room in the same way as when storing a learned clause.
 
-@<|mem|에 절 |q|가...@>=
+@<Make room for clause |q| in |mem|@>=
 t = c + jj - q + learnedExtra
 if t > maxCellsUsed {
 	if t >= memsize {
@@ -2796,13 +2969,14 @@ if t > maxCellsUsed {
 	}
 	bytes += uint64(t-maxCellsUsed) * 4
 	maxCellsUsed = t
-	@<|mem|을 |maxCellsUsed|칸 이상으로...@>
+	@<Extend |mem| to at least |maxCellsUsed| cells@>
 }
 
-@* 시험.
-시험은 \.{cdcl\_test.go}로 따로 짜낸다. 가장 중요한 시험은 원본과의 대조다. 수들은
-\CEE/ 원본 \.{SAT13}을 |ctangle|로 짜내어 FMA 없이(\.{-ffp-contract=off}) 컴파일하고
-돌려서 받아 적었다. FMA를 켜고 돌려도 수가 같았다.
+@* Testing.
+The tests are tangled into a separate file, \.{cdcl\_test.go}. The most important ones
+compare us with the original. I extracted the \CEE/ program from \.{sat13.w} with |ctangle|,
+compiled it without FMA (\.{-ffp-contract=off}), ran it, and copied down the numbers. They
+were the same when FMA was turned on.
 
 @(cdcl_test.go@>=
 package sat
@@ -2818,14 +2992,15 @@ import (
 	"testing"
 )
 
-@<시험들@>
+@<Tests@>
 
-@<시험에 쓰는 함수들@>
+@<Functions for testing@>
 
-@ 첫째 시험은 Rivest의 여덟 절이다. 만족할 수 없고, mem은 301+670이어야 한다.
-마지막 절을 빼면 만족할 수 있고, 원본은 \.{\ x4\ \~x2\ x3\ \~x1}을 찍는다.
+@ The first test has Rivest's eight clauses. They're unsatisfiable, and the mems should be
+301+670. Without the last clause they're satisfiable, and the original prints
+\.{\ x4\ \~x2\ x3\ \~x1}.
 
-@<시험들@>=
+@<Tests@>=
 func TestSolveRivest(t *testing.T) {
 	const rivest = "x2 x3 ~x4\nx1 x3 x4\n~x1 x2 x4\n~x1 ~x2 x3\n" +
 		"~x2 ~x3 x4\n~x1 ~x3 ~x4\nx1 ~x2 ~x4\nx1 x2 ~x3\n"
@@ -2841,20 +3016,21 @@ func TestSolveRivest(t *testing.T) {
 		names = append(names, s.LitName(l))
 	}
 	if got := strings.Join(names, " "); got != "x4 ~x2 x3 ~x1" {
-		t.Errorf("해가 %s로 나왔다", got)
+		t.Errorf("the solution came out as %s", got)
 	}
 }
 
-@ 둘째 시험은 \.{testdata}의 여섯 문제를 여러 매개변수로 푼다. 매개변수를 바꿔 가며
-돌리는 까닭은 전체 달리기(\.w, \.j), 무작위 선택(\.p, \.P), 자명한 절(\.t),
-다시 시작과 감쇠(\.f, \.a, \.r, \.R) 같은 드문 길을 모두 지나게 하려는 것이다.
-mem이 $10^8$을 넘는 것은 \.{-short}에서 건너뛴다.
+@ The second test solves the six problems of \.{testdata} with various parameters. The
+parameters are varied in order to visit all the rare paths: full runs (\.w, \.j), random
+choices (\.p, \.P), trivial clauses (\.t), and restarts and damping (\.f, \.a, \.r, \.R).
+Runs of $10^8$ mems or more are skipped with \.{-short}.
 
-대조할 수는 \.{testdata/sat13-runs.golden}에 있다. 한 줄에 한 번씩, 문제 이름,
-선택들, 원본이 찍은 답, 작별 인사의 첫 줄을 \.{\char124}로 갈라 적었다. 이 줄들을
-코드 안에 두면 조판할 때 줄이 넘치므로 파일로 뺐다.
+The numbers to compare with are in \.{testdata/sat13-runs.golden}. Each line describes one
+run; it gives the name of the problem, the options, the original's answer, and the first
+line of its farewell message, separated by \.{\char124}. They're in a file because such long
+lines would stick out into the margin if they were typeset as part of the program.
 
-@<시험들@>=
+@<Tests@>=
 func TestSolveGolden(t *testing.T) {
 	for _, row := range goldenRows(t, "sat13-runs.golden") {
 		file, opts, status, line := row[0], row[1], row[2], row[3]
@@ -2868,10 +3044,11 @@ func TestSolveGolden(t *testing.T) {
 	}
 }
 
-@ 황금 파일을 읽어 줄마다 \.{\char124}로 가른 칸들을 주는 문. 원본이 찍는 답의
-낱말을 |Status|로 바꾸는 표도 여기 둔다.
+@ |goldenRows| reads a golden file and gives the fields of each line, as separated by
+\.{\char124}. We also have a table here that converts the answers printed by the original
+into |Status| values.
 
-@<시험에 쓰는 함수들@>=
+@<Functions for testing@>=
 func goldenRows(t *testing.T, name string) [][]string {
 	data, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {
@@ -2886,28 +3063,28 @@ func goldenRows(t *testing.T, name string) [][]string {
 
 var knuthStatus = map[string]Status{"!SAT!": Sat, "UNSAT": Unsat, "TIMEOUT!": Unknown}
 
-@ 셋째 시험은 커누스의 벤치마크 113개 전부를 mem $10^8$에서 끊어 원본과 견준다.
-\.{testdata/sat13-T1e8.golden}의 줄은 이름, 원본이 찍은 답, 작별 인사의 첫 줄을
-\.{\char124}로 가른 것이다. 벤치마크는 저장소에 없으므로 \.{SATEXAMPLES}를 주어야
-돈다.
+@ The third test compares us with the original on all 113 of Knuth's benchmarks, cut off at
+$10^8$ mems. Each line of \.{testdata/sat13-T1e8.golden} has the name, the original's answer,
+and the first line of its farewell message, separated by \.{\char124}. The benchmarks aren't
+in the repository, so this test runs only when \.{SATEXAMPLES} says where they are.
 
-@<시험들@>=
+@<Tests@>=
 func TestSolveSATexamples(t *testing.T) {
 	dir := os.Getenv("SATEXAMPLES")
 	if dir == "" {
-		t.Skip("SATEXAMPLES가 비어 있다")
+		t.Skip("SATEXAMPLES is not set")
 	}
 	for _, fields := range goldenRows(t, "sat13-T1e8.golden") {
-		@<황금 줄 |fields|의 문제를 풀어 견준다@>
+		@<Solve the problem of the golden line |fields| and compare@>
 	}
 }
 
-@ 원본이 mem 한도에서 멈췄으면 우리도 |ErrTimeout|과 함께 멈춰야 한다.
+@ If the original was stopped by the limit on mems, we should stop too, with |ErrTimeout|.
 
-@<황금 줄 |fields|의 문제를...@>=
+@<Solve the problem of the golden line |fields| and compare@>=
 path, _ := filepath.Glob(filepath.Join(dir, "benchmarks-*", fields[0]+".sat"))
 if len(path) != 1 {
-	t.Errorf("%s: 파일을 찾지 못했다", fields[0])
+	t.Errorf("%s: file not found", fields[0])
 	continue
 }
 s := readFile(t, path[0])
@@ -2919,10 +3096,11 @@ if want == Unknown {
 solveSolver(t, s, "T100000000", want, wantErr)
 wantLine(t, fields[0], s, fields[2])
 
-@ 넷째 시험은 패키지로 쓰는 길이다. 비둘기 넷을 구멍 셋에 넣는 문제는 만족할 수 없고,
-빈 절이 들면 만족할 수 없고, 절이 없으면 만족할 수 있다.
+@ The fourth test uses our program as a package. It's impossible to put four pigeons into
+three holes; it's impossible to satisfy an empty clause; and it's possible to satisfy no
+clauses at all.
 
-@<시험들@>=
+@<Tests@>=
 func TestSolveAPI(t *testing.T) {
 	s := New()
 	var x [4][3]Lit
@@ -2932,7 +3110,7 @@ func TestSolveAPI(t *testing.T) {
 		}
 		s.AddClause(x[p][:]...)
 	}
-	@<두 비둘기가 한 구멍에 들지 않게 한다@>
+	@<Keep two pigeons out of the same hole@>
 	solveSolver(t, s, "", Unsat, nil)
 	s.AddClause()
 	solveSolver(t, s, "", Unsat, nil)
@@ -2941,7 +3119,7 @@ func TestSolveAPI(t *testing.T) {
 	solveSolver(t, s, "", Sat, nil)
 }
 
-@ @<두 비둘기가 한 구멍에...@>=
+@ @<Keep two pigeons out of the same hole@>=
 for h := 0; h < 3; h++ {
 	for p := 0; p < 4; p++ {
 		for q := p + 1; q < 4; q++ {
@@ -2950,36 +3128,39 @@ for h := 0; h < 3; h++ {
 	}
 }
 
-@ 다섯째 시험은 거둔 |context|다. 오래 걸리는 문제를 거둔 |context|로 풀면 첫 검사
-때 멈춰야 한다. 매개변수의 잘못도 여기서 본다.
+@ The fifth test is for a |context| that has been cancelled. If we give it to a problem that
+takes a long time, we should stop at the first check. Improper parameters are also tested
+here.
 
-@<시험들@>=
+@<Tests@>=
 func TestSolveCancelAndParams(t *testing.T) {
 	s := readFile(t, filepath.Join("testdata", "langfordprime-10.sat"))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if st, err := s.Solve(ctx); st != Unknown || !errors.Is(err, context.Canceled) {
-		t.Errorf("거둔 context로 %v, %v가 나왔다", st, err)
+		t.Errorf("a cancelled context gave %v, %v", st, err)
 	}
 	if s.Stats().Mems > 2*checkEvery {
-		t.Errorf("mem %d까지 멈추지 않았다", s.Stats().Mems)
+		t.Errorf("it did not stop until mem %d", s.Stats().Mems)
 	}
 	var p Params
 	if p.Set("x3") == nil || p.Set("a") == nil || p.Set("a0.1") != nil || p.Alpha != float32(0.1) {
-		t.Error("Params.Set이 잘못 읽었다")
+		t.Error("Params.Set misread an option")
 	}
 	s.Params.Alpha = 2
 	if _, err := s.Solve(context.Background()); err == nil {
-		t.Error("범위 밖의 매개변수를 받아들였다")
+		t.Error("a parameter out of range was accepted")
 	}
 }
 
-@ 여섯째 시험부터는 원본에 없는 가정과 점진적 풀이를 본다. 견줄 원본이 없으니 답이
-옳은지를 본다. 먼저 변수 열둘의 무작위 3-SAT 식이다. 한 솔버에 절을 다섯 개씩 보태 가며
-그때마다 무작위 가정을 주어 풀고, 모든 배정을 따지는 무식한 방법과 견준다. 전체 달리기와
-재활용, 자명한 절, 무작위 결정이 잦도록 매개변수를 바꾼 판도 돌린다.
+@ From the sixth test on, we examine things that the original doesn't have, namely
+assumptions and incremental solving. There's nothing to compare with, so we check that the
+answers are right. First we have random 3SAT problems on twelve variables. We add five
+clauses at a time to the same solver, solve each time with random assumptions, and compare
+with the brute-force method that tries every assignment. We also do this with parameters
+that cause frequent full runs, recycling, trivial clauses, and random decisions.
 
-@<시험들@>=
+@<Tests@>=
 func TestSolveAssumptions(t *testing.T) {
 	const n = 12
 	rng := rand.New(rand.NewPCG(7, 13))
@@ -2992,14 +3173,14 @@ func TestSolveAssumptions(t *testing.T) {
 			setOpts(t, s, opts)
 			var cls [][]Lit
 			for range 12 {
-				@<무작위 3-절 다섯을 |s|와 |cls|에 보탠다@>
-				@<무작위 가정으로 풀고 무식한 방법과 견준다@>
+				@<Add five random 3-clauses to |s| and |cls|@>
+				@<Solve with random assumptions and compare with brute force@>
 			}
 		}
 	}
 }
 
-@ @<무작위 3-절 다섯을...@>=
+@ @<Add five random 3-clauses to |s| and |cls|@>=
 for range 5 {
 	c := make([]Lit, 3)
 	for i := range c {
@@ -3009,23 +3190,25 @@ for range 5 {
 	cls = append(cls, c)
 }
 
-@ @<무작위 가정으로 풀고...@>=
+@ @<Solve with random assumptions and compare with brute force@>=
 asm := make([]Lit, rng.IntN(4))
 for i := range asm {
 	asm[i] = randomLit(rng, n)
 }
 st, err := s.Solve(context.Background(), asm...)
 if err != nil || (st == Sat) != bruteSat(n, cls, asm) {
-	t.Fatalf("[%s] 가정 %v에서 %v, %v가 나왔다", opts, asm, st, err)
+	t.Fatalf("[%s] assumptions %v gave %v, %v", opts, asm, st, err)
 }
 checkAnswer(t, s, st, cls, asm, func(units []Lit) bool { return bruteSat(n, cls, units) })
 
-@ 일곱째 시험은 큰 문제를 조금씩 쌓아 가며 푼다. \.{testdata}의 문제 넷을 절 차례대로
-넷으로 나눠 보태며 그때마다 무작위 가정 셋을 주어 풀고, 마지막에는 가정 없이 푼다. 마지막
-답은 원본의 답과 같아야 한다. 중간에 나온 |Unsat|은 새 솔버로 그때까지의 절과 |Failed|를
-풀어 확인한다. 재활용과 전체 달리기가 잦도록 \.{j50 J20 w1}을 준다.
+@ The seventh test builds bigger problems little by little. It divides four of the problems
+in \.{testdata} into four parts, in the order of their clauses. After adding each part it
+solves with three random assumptions, and at the end it solves without assumptions. The final
+answer should equal the original's. Whenever we get |Unsat| along the way, we verify it by
+giving the clauses so far, together with |Failed|, to a new solver. The options \.{j50 J20 w1}
+make recycling and full runs frequent.
 
-@<시험들@>=
+@<Tests@>=
 func TestSolveIncremental(t *testing.T) {
 	rng := rand.New(rand.NewPCG(3, 5))
 	for _, name := range []string{"queen-5x5-5", "poset-nomax-b-12-minus-one",
@@ -3038,13 +3221,13 @@ func TestSolveIncremental(t *testing.T) {
 			s.NewVar()
 		}
 		for part := 1; part <= 4; part++ {
-			@<절의 |part|/4까지를 보태고 무작위 가정으로 풀어 본다@>
+			@<Add clauses up to |part|/4 and solve with random assumptions@>
 		}
-		@<가정 없이 풀어 원본의 답과 견준다@>
+		@<Solve without assumptions and compare with the original's answer@>
 	}
 }
 
-@ @<절의 |part|/4까지를...@>=
+@ @<Add clauses up to |part|/4 and solve with random assumptions@>=
 cls := all[:len(all)*part/4]
 for _, c := range all[len(all)*(part-1)/4 : len(cls)] {
 	s.AddClause(c...)
@@ -3056,7 +3239,7 @@ if err != nil {
 }
 checkAnswer(t, s, st, cls, asm, func(units []Lit) bool { return freshSat(t, n, cls, units) })
 
-@ @<가정 없이 풀어...@>=
+@ @<Solve without assumptions and compare with the original's answer@>=
 want := Unknown
 for _, row := range goldenRows(t, "sat13-runs.golden") {
 	if row[0] == name && row[1] == "" {
@@ -3065,55 +3248,57 @@ for _, row := range goldenRows(t, "sat13-runs.golden") {
 }
 st, err := s.Solve(context.Background())
 if err != nil || st != want || (st == Unsat && s.Failed() != nil) {
-	t.Errorf("%s: %v, %v, %v인데 %v여야 한다", name, st, err, s.Failed(), want)
+	t.Errorf("%s: %v, %v, %v, but should be %v", name, st, err, s.Failed(), want)
 }
 if st == Sat {
 	checkAnswer(t, s, st, all, nil, nil)
 }
 
-@ 여덟째 시험은 이어 쓰기의 규칙이다. Rivest의 일곱 절을 다시 풀면 짓지 않고 이어 쓰니
-준비에 드는 mem이 처음보다 적어야 한다. 매개변수를 바꾸었다가 되돌리면 처음부터 다시
-지으니 원본과 같은 작별 인사가 나와야 한다.
+@ The eighth test is about the rules for continuing. If we solve Rivest's seven clauses again,
+we should continue without rebuilding, so the mems for setting up should be fewer than the
+first time. If we change a parameter and change it back, we build everything from scratch; so
+we should get the same farewell message as the original.
 
-@<시험들@>=
+@<Tests@>=
 func TestSolveResume(t *testing.T) {
 	const seven = "x2 x3 ~x4\nx1 x3 x4\n~x1 x2 x4\n~x1 ~x2 x3\n" +
 		"~x2 ~x3 x4\n~x1 ~x3 ~x4\nx1 ~x2 ~x4\n"
 	s := solveText(t, seven, "", Sat, nil)
 	solveSolver(t, s, "", Sat, nil)
 	if s.Stats().IMems >= 291 {
-		t.Errorf("다시 풀면서 %d mem을 들여 지었다", s.Stats().IMems)
+		t.Errorf("solving again took %d mems to set up", s.Stats().IMems)
 	}
 	solveSolver(t, s, "s1", Sat, nil)
 	solveSolver(t, s, "s0", Sat, nil)
 	wantLine(t, "rivest7", s, "Altogether 291+144 mems, 5764 bytes, 2 nodes,"+
 		" 0 clauses learned, 47 memcells.")
-	@<책임이 있는 가정들을 본다@>
-	@<전처리한 솔버에 가정을 주어 본다@>
+	@<Look at the responsible assumptions@>
+	@<Try to give an assumption to a preprocessed solver@>
 }
 
-@ $x_1$과 $\bar x_1$을 함께 가정하면 둘 다 책임이 있다. 일곱 절에 $x_1$을 더하면 만족할
-수 없으니, $x_1$만 가정하면 $x_1$이 책임을 진다. 이때 솔버는 $\bar x_1$을 배워 수준 0에
-두므로, 그다음에 $\bar x_2$를 곁들여 가정해도 책임은 $x_1$에게만 있다. 여덟째 절을 보태고
-가정 없이 풀면 만족할 수 없고 |Failed|가 비어야 한다. 그 뒤로는 가정을 주어도 곧바로 같은
-답이 나온다.
+@ If we assume both $x_1$ and $\bar x_1$, both are responsible. The seven clauses become
+unsatisfiable when $x_1$ is added, so if we assume only $x_1$, it's to blame. At that point
+the solver learns $\bar x_1$ and puts it on level~0; so if we next assume $\bar x_2$ along with
+$x_1$, the blame still falls on $x_1$ alone. If we add the eighth clause and solve without
+assumptions, the problem is unsatisfiable and |Failed| should give nothing. From then on we
+get the same answer immediately, even with assumptions.
 
-@<책임이 있는 가정들을...@>=
+@<Look at the responsible assumptions@>=
 x1, x2, x3 := s.Lookup("x1"), s.Lookup("x2"), s.Lookup("x3")
 for _, tc := range [][2][]Lit{{{x1, x1.Not()}, {x1, x1.Not()}}, {{x1}, {x1}},
 	{{x2.Not(), x1}, {x1}}} {
 	if st, _ := s.Solve(context.Background(), tc[0]...); st != Unsat ||
 		!slices.Equal(s.Failed(), tc[1]) {
-		t.Errorf("가정 %v에서 %v, %v가 나왔다", tc[0], st, s.Failed())
+		t.Errorf("assumptions %v gave %v, %v", tc[0], st, s.Failed())
 	}
 }
 s.AddClause(x1, x2, x3.Not())
 solveSolver(t, s, "", Unsat, nil)
 if st, _ := s.Solve(context.Background(), x1); st != Unsat || s.Failed() != nil {
-	t.Errorf("여덟 절에서 %v, %v가 나왔다", st, s.Failed())
+	t.Errorf("the eight clauses gave %v, %v", st, s.Failed())
 }
 
-@ @<전처리한 솔버에...@>=
+@ @<Try to give an assumption to a preprocessed solver@>=
 s = New()
 if err := s.ReadKnuth(strings.NewReader(seven)); err != nil {
 	t.Fatal(err)
@@ -3122,12 +3307,12 @@ if _, err := s.Simplify(context.Background()); err != nil {
 	t.Fatal(err)
 }
 if _, err := s.Solve(context.Background(), s.Lookup("x1")); err == nil {
-	t.Error("전처리한 솔버가 가정을 받았다")
+	t.Error("a preprocessed solver accepted an assumption")
 }
 
-@ 글자로 적힌 문제를 읽어 푸는 문.
+@ |solveText| reads a problem that's given as text, and solves it.
 
-@<시험에 쓰는 함수들@>=
+@<Functions for testing@>=
 func solveText(t *testing.T, text, opts string, want Status, wantErr error) *Solver {
 	t.Helper()
 	s := New()
@@ -3138,49 +3323,49 @@ func solveText(t *testing.T, text, opts string, want Status, wantErr error) *Sol
 	return s
 }
 
-@ 선택들을 매개변수에 반영하고 풀어서 답을 견주는 문. 해가 나오면 모든 절을
-만족하는지도 본다.
+@ |solveSolver| applies the options to the parameters, solves, and compares the answer. If
+there's a solution, it also checks that every clause is satisfied.
 
-@<시험에 쓰는 함수들@>=
+@<Functions for testing@>=
 func solveSolver(t *testing.T, s *Solver, opts string, want Status, wantErr error) {
 	t.Helper()
 	setOpts(t, s, opts)
 	st, err := s.Solve(context.Background())
 	if st != want || !errors.Is(err, wantErr) {
-		t.Errorf("[%s] %v, %v인데 %v, %v여야 한다", opts, st, err, want, wantErr)
+		t.Errorf("[%s] %v, %v, but should be %v, %v", opts, st, err, want, wantErr)
 		return
 	}
 	if st == Sat {
-		@<해가 모든 절을 만족하는지 본다@>
+		@<Check that the solution satisfies every clause@>
 	}
 }
 
-@ @<해가 모든 절을...@>=
+@ @<Check that the solution satisfies every clause@>=
 for c := range s.Clauses() {
 	ok := false
 	for _, l := range c {
 		ok = ok || s.Value(l)
 	}
 	if !ok {
-		t.Errorf("[%s] 해가 절 %v를 만족하지 않는다", opts, c)
+		t.Errorf("[%s] the solution does not satisfy clause %v", opts, c)
 		return
 	}
 }
 
-@ 작별 인사의 첫 줄을 견주는 문.
+@ |wantLine| compares the first line of the farewell message.
 
-@<시험에 쓰는 함수들@>=
+@<Functions for testing@>=
 func wantLine(t *testing.T, name string, s *Solver, want string) {
 	t.Helper()
 	got, _, _ := strings.Cut(s.Stats().String(), "\n")
 	if got != want {
-		t.Errorf("%s:\n  %s\n인데\n  %s\n여야 한다", name, got, want)
+		t.Errorf("%s:\n  %s\nbut should be\n  %s", name, got, want)
 	}
 }
 
-@ 커누스식 선택들을 매개변수에 반영하는 문.
+@ |setOpts| applies options in Knuth's style to the parameters.
 
-@<시험에 쓰는 함수들@>=
+@<Functions for testing@>=
 func setOpts(t *testing.T, s *Solver, opts string) {
 	t.Helper()
 	for _, o := range strings.Fields(opts) {
@@ -3190,54 +3375,57 @@ func setOpts(t *testing.T, s *Solver, opts string) {
 	}
 }
 
-@ 변수 $1..n$ 가운데 하나의 리터럴을 무작위로 고르는 문.
+@ |randomLit| chooses a literal at random from variables 1 to~$n$.
 
-@<시험에 쓰는 함수들@>=
+@<Functions for testing@>=
 func randomLit(rng *rand.Rand, n int) Lit {
 	return Pos(1+rng.IntN(n)) | Lit(rng.IntN(2))
 }
 
-@ 가정 아래에서 나온 답을 따지는 문. 해가 나오면 절 |cls|와 가정 |asm|을 모두 만족해야
-한다. |Unsat|이면 |Failed|가 가정의 일부여야 하고, 그것만 가정해도 만족할 수 없다는 것을
-|sat|으로 확인한다. |Failed|가 비었으면 절만으로 만족할 수 없어야 한다는 뜻이 된다.
+@ |checkAnswer| examines an answer that was obtained under assumptions. A solution must
+satisfy all of the clauses |cls| and all of the assumptions |asm|. If the answer is |Unsat|,
+|Failed| must be a subset of the assumptions; and we use |sat| to verify that the problem is
+unsatisfiable even when only those are assumed. In particular, if |Failed| gives nothing, the
+clauses alone must be unsatisfiable.
 
-@<시험에 쓰는 함수들@>=
+@<Functions for testing@>=
 func checkAnswer(t *testing.T, s *Solver, st Status, cls [][]Lit, asm []Lit,
 	sat func([]Lit) bool) {
 	t.Helper()
 	switch st {
 	case Sat:
-		@<해가 절 |cls|와 가정 |asm|을 모두 만족하는지 본다@>
+		@<Check that the solution satisfies |cls| and |asm|@>
 	case Unsat:
 		failed := s.Failed()
 		for _, a := range failed {
 			if !slices.Contains(asm, a) {
-				t.Fatalf("책임진 가정 %v가 가정 %v에 없다", failed, asm)
+				t.Fatalf("failed assumptions %v are not all among %v", failed, asm)
 			}
 		}
 		if sat(failed) {
-			t.Fatalf("가정 %v 가운데 %v만으로는 만족할 수 없어야 한다", asm, failed)
+			t.Fatalf("of assumptions %v, %v should be unsatisfiable", asm, failed)
 		}
 	}
 }
 
-@ @<해가 절 |cls|와...@>=
+@ @<Check that the solution satisfies |cls| and |asm|@>=
 for _, c := range cls {
 	if !slices.ContainsFunc(c, s.Value) {
-		t.Fatalf("해가 절 %v를 만족하지 않는다", c)
+		t.Fatalf("the solution does not satisfy clause %v", c)
 	}
 }
 for _, a := range asm {
 	if !s.Value(a) {
-		t.Fatalf("해가 가정 %v를 어긴다", a)
+		t.Fatalf("the solution violates assumption %v", a)
 	}
 }
 
-@ 변수 $n\le 32$개의 절들에 단위 절 |units|를 더한 식을 만족하는 배정이 있는지, 모든
-배정을 따져 보는 문. 절마다 양의 리터럴과 음의 리터럴의 비트 마스크를 만들어 두면 배정
-|x|가 절을 만족하는지는 비트 연산 한 번이다.
+@ |bruteSat| tries every assignment to $n\le32$ variables, to see whether any of them satisfies
+the clauses together with the unit clauses |units|. We make two bit masks for each clause, one
+for its positive literals and one for its negative literals; then a single expression with
+bitwise operations tells whether the assignment~|x| satisfies the clause.
 
-@<시험에 쓰는 함수들@>=
+@<Functions for testing@>=
 func bruteSat(n int, cls [][]Lit, units []Lit) bool {
 	var masks [][2]uint32
 	for _, c := range cls {
@@ -3264,9 +3452,10 @@ next:
 	return false
 }
 
-@ 새 솔버로 절들과 단위 절들을 풀어 만족할 수 있는지 알려 주는 문.
+@ |freshSat| uses a new solver to find out whether the clauses and the unit clauses can be
+satisfied.
 
-@<시험에 쓰는 함수들@>=
+@<Functions for testing@>=
 func freshSat(t *testing.T, n int, cls [][]Lit, units []Lit) bool {
 	s := New()
 	for range n {
@@ -3285,11 +3474,12 @@ func freshSat(t *testing.T, n int, cls [][]Lit, units []Lit) bool {
 	return st == Sat
 }
 
-@ 마지막 시험은 증서다. 만족할 수 없는 Rivest의 여덟 절을 풀면서 배운 절을 받아
-적고, 그것이 정말 증서인지 단위 전파만으로 되짚는다. 곧 정리 G를 우리 솔버에서
-확인하는 시험이다. 문턱 \.K를 1로 두면 단위 절만 적히는지도 함께 본다.
+@ The last test is for certificates. We solve Rivest's eight unsatisfiable clauses, write down
+the clauses that are learned, and verify by unit propagation alone that they really are a
+certificate. In other words, we test Theorem~G on our solver. We also see that only unit
+clauses are written when the threshold \.K is~1.
 
-@<시험들@>=
+@<Tests@>=
 func TestProof(t *testing.T) {
 	const rivest = "x2 x3 ~x4\nx1 x3 x4\n~x1 x2 x4\n~x1 ~x2 x3\n" +
 		"~x2 ~x3 x4\n~x1 ~x3 ~x4\nx1 ~x2 ~x4\nx1 x2 ~x3\n"
@@ -3300,15 +3490,15 @@ func TestProof(t *testing.T) {
 	}
 	s.SetProof(&proof)
 	if st, err := s.Solve(context.Background()); st != Unsat || err != nil {
-		t.Fatalf("%v, %v가 나왔다", st, err)
+		t.Fatalf("got %v, %v", st, err)
 	}
 	if n := rupCheck(t, s, proof.String()); n == 0 {
-		t.Error("증서가 비었다")
+		t.Error("the certificate is empty")
 	}
-	@<문턱을 1로 두고 다시 풀어 본다@>
+	@<Set the threshold to 1 and solve again@>
 }
 
-@ @<문턱을 1로 두고 다시 풀어 본다@>=
+@ @<Set the threshold to 1 and solve again@>=
 var short strings.Builder
 s2 := New()
 if err := s2.ReadKnuth(strings.NewReader(rivest)); err != nil {
@@ -3317,19 +3507,21 @@ if err := s2.ReadKnuth(strings.NewReader(rivest)); err != nil {
 s2.Params.LearnSave = 1
 s2.SetProof(&short)
 if st, err := s2.Solve(context.Background()); st != Unsat || err != nil {
-	t.Fatalf("%v, %v가 나왔다", st, err)
+	t.Fatalf("got %v, %v", st, err)
 }
 for _, line := range strings.Split(short.String(), "\n") {
 	if f := strings.Fields(line); len(f) > 1 {
-		t.Errorf("문턱이 1인데 길이 %d짜리 절이 적혔다", len(f))
+		t.Errorf("a clause of length %d was written although the threshold is 1", len(f))
 	}
 }
 
-@ 증서를 되짚는 문. 절마다, 그 앞의 절들과 원래 절들에 그 절의 리터럴을 모두 거짓으로
-두면 단위 전파만으로 충돌이 나야 한다. 마지막에는 증서 전체가 빈 절을 강제해야 한다.
-솔버의 전파는 전혀 쓰지 않는다. 그것이 증서를 따로 검사하는 까닭이다.
+@ |rupCheck| verifies a certificate. For each of its clauses, if we make all the literals of the
+clause false, then unit propagation alone must reach a conflict, using the original clauses and
+the clauses that came before. At the end, the certificate as a whole must force the empty
+clause. The solver's own propagation isn't used at all; that's the whole point of checking a
+certificate separately.
 
-@<시험에 쓰는 함수들@>=
+@<Functions for testing@>=
 func rupCheck(t *testing.T, s *Solver, proof string) int {
 	var cls [][]Lit
 	for c := range s.Clauses() {
@@ -3346,20 +3538,20 @@ func rupCheck(t *testing.T, s *Solver, proof string) int {
 			c = append(c, litByName(s, name))
 		}
 		if !forcesConflict(cls, c) {
-			t.Fatalf("증서의 %d번째 절 %q을 되짚지 못한다", n+1, line)
+			t.Fatalf("cannot verify clause %d of the certificate, %q", n+1, line)
 		}
 		cls = append(cls, c)
 		n++
 	}
 	if !forcesConflict(cls, nil) {
-		t.Fatal("증서를 다 받아들여도 빈 절이 나오지 않는다")
+		t.Fatal("the whole certificate does not yield the empty clause")
 	}
 	return n
 }
 
-@ 이름 하나를 리터럴로 바꾸는 문. 앞에 붙은 \.\~는 부정이다.
+@ |litByName| converts a name to a literal. A \.{\~} in front means negation.
 
-@<시험에 쓰는 함수들@>=
+@<Functions for testing@>=
 func litByName(s *Solver, name string) Lit {
 	if name[0] == '~' {
 		return s.Lookup(name[1:]).Not()
@@ -3367,10 +3559,10 @@ func litByName(s *Solver, name string) Lit {
 	return s.Lookup(name)
 }
 
-@ 절들 |cls|에 |c|의 리터럴을 모두 거짓으로 둔 채 단위 전파를 돌려 충돌이 나는지
-보는 문. |val|은 변수마다 1(참)이나 $-1$(거짓)을 적어 둔다.
+@ |forcesConflict| makes all literals of |c| false, and runs unit propagation on the clauses
+|cls| to see if there's a conflict. For each variable, |val| records 1 (true) or $-1$ (false).
 
-@<시험에 쓰는 함수들@>=
+@<Functions for testing@>=
 func forcesConflict(cls [][]Lit, c []Lit) bool {
 	val := map[int]int{}
 	bad := false
@@ -3390,11 +3582,11 @@ func forcesConflict(cls [][]Lit, c []Lit) bool {
 	for _, l := range c {
 		set(l.Not())
 	}
-	@<단위 절이 나오지 않을 때까지 전파한다@>
+	@<Propagate until no unit clauses remain@>
 	return bad
 }
 
-@ @<단위 절이 나오지 않을 때까지 전파한다@>=
+@ @<Propagate until no unit clauses remain@>=
 for changed := true; changed && !bad; {
 	changed = false
 	for _, cl := range cls {
@@ -3424,4 +3616,4 @@ for changed := true; changed && !bad; {
 	}
 }
 
-@* 색인.
+@* Index.
