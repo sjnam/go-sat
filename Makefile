@@ -1,33 +1,35 @@
-# SAT 패키지는 문학적 프로그램이다. .gw 파일만이 원본이고 .go와 .pdf는
-# 모두 생성물이다. `make`는 .gw를 Go로 짜내어 빌드하고, `make pdf`는 조판한다.
+# The SAT package is a literate program. Only the .gw files are sources; every .go
+# and .pdf file is generated from them. `make` tangles the .gw files into Go and
+# builds the package, and `make pdf` typesets them.
 #
-# 다만 라이브러리 API의 .go는 저장소에 넣어 두고 clean에서도 빼 둔다.
-# `go get`으로 이 패키지를 가져다 쓰는 쪽에 GWEB을 깔라고 할 수는 없다.
+# The .go files of the library itself are nevertheless kept in the repository, and
+# `make clean` leaves them alone, because we can't ask people to install GWEB when
+# all they want is to import this package with `go get`.
 #
-#   sat.gw       리터럴, 솔버의 겉모습, 절 쌓기
-#   io.gw        커누스 형식과 DIMACS 형식 읽기
-#   cdcl.gw      SAT13의 알맹이 (알고리즘 7.2.2.2C)
-#   simplify.gw  SAT12 전처리와 SAT12-ERP 되살림
+#   sat.gw       literals, the face of the solver, and the storing of clauses
+#   io.gw        reading clauses in Knuth's format and in DIMACS format
+#   cdcl.gw      the heart of SAT13 (Algorithm 7.2.2.2C)
+#   simplify.gw  SAT12's preprocessing, and SAT12-ERP's restoration of solutions
 #
-# examples 아래의 예제들도 모두 문학적 프로그램이다.
+# The examples are literate programs too.
 #
-#   waerden.gw  반 데르 바르덴 수
-#   queens.gw   n-퀸, 해 하나 찾기와 모두 세기
-#   sudoku.gw   스도쿠 풀기와 해가 하나뿐임의 증명
-#   life.gw     생명 게임을 거꾸로 돌려 조상 찾기
-#   factor.gw   곱셈기 회로를 거꾸로 돌려 인수분해하기
-#   hamsat.gw   컷셋 절을 보태 가며 해밀턴 순환 찾기
+#   waerden.gw  van der Waerden numbers
+#   queens.gw   the n queens problem: find one solution, or count them all
+#   sudoku.gw   solve a sudoku, and prove that its solution is unique
+#   life.gw     run the Game of Life in reverse, to find ancestors
+#   factor.gw   run a multiplier circuit in reverse, to find factors
+#   hamsat.gw   find Hamiltonian cycles by adding cutset clauses
 #
-# 커누스의 원본 CWEB 프로그램은 저장소에 두지 않는다. 원본이 고쳐질 때마다
-# 사본을 따라 고쳐야 하기 때문이다. 옮길 때는 커누스의 홈페이지
-# https://www-cs-faculty.stanford.edu/~knuth/programs.html 에 있는 것을
-# 곁에 두고 읽는다.
-# testdata/ 아래는 커누스의 SATexamples.tgz에서 고른 작은 문제들이다.
+# Knuth's original CWEB programs aren't kept here, because the copies would have to
+# be revised whenever he revises the originals. Read them on his home page,
+# https://www-cs-faculty.stanford.edu/~knuth/programs.html, side by side with ours.
+# The small problems in testdata/ were picked from his SATexamples.tgz.
 #
-# 한글 .gw는 kotexgweb을 쓰므로 luatex으로만 조판된다.
+# The documents are typeset with luatex, because a web may contain characters that
+# aren't ASCII (such as the multiplication sign in factor.gw).
 #
-# GTANGLE/GWEAVE라는 이름을 쓰는 것은 GNU Make에 붙박이로 있는 TANGLE/WEAVE
-# 변수(CWEB 연장을 가리킨다)와 부딪히지 않기 위해서다.
+# The names GTANGLE and GWEAVE are used because GNU Make has built-in variables
+# called TANGLE and WEAVE, which refer to the CWEB tools.
 
 GO      ?= go
 GTANGLE ?= gtangle
@@ -44,7 +46,7 @@ JUNK     := tex pdf idx scn log toc dvi
 
 all: build
 
-# .gw가 바뀌면 Go 원본을 다시 짜낸다. 글마다 시험 파일도 함께 나온다.
+# When a .gw file changes, tangle it again. Each web also yields a test file.
 sat.go sat_test.go: sat.gw
 	$(GTANGLE) $<
 	gofmt -w sat.go sat_test.go
@@ -61,7 +63,8 @@ simplify.go simplify_test.go: simplify.gw
 	$(GTANGLE) $<
 	gofmt -w simplify.go simplify_test.go
 
-# 예제는 제 디렉터리에서 짜낸다. 정적 패턴 규칙이라 아래의 %-규칙보다 앞선다.
+# Each example is tangled in its own directory. This is a static pattern rule, so it
+# takes precedence over the implicit %-rule below.
 $(EXGO): examples/%.go: examples/%.gw
 	cd $(dir $@) && $(GTANGLE) $(notdir $<)
 	gofmt -w $@
@@ -77,7 +80,7 @@ test: tangle $(addsuffix _test.go,$(LIB))
 vet: tangle
 	$(GO) vet ./...
 
-# 조판은 두 번 돌린다. 상호 참조가 두 번째 판에서 맞춰진다.
+# We typeset everything twice; the second pass gets the cross-references right.
 pdf: $(addsuffix .pdf,$(LIB)) $(EXPDF)
 
 %.pdf: %.gw
@@ -90,14 +93,14 @@ $(EXPDF): examples/%.pdf: examples/%.gw
 	cd $(dir $@) && $(LUATEX) $(notdir $*).tex
 	cd $(dir $@) && $(LUATEX) $(notdir $*).tex
 
-# 조판 품질 검사: 로그에 경고나 잘못이 하나라도 있으면 실패한다.
+# Check the typesetting: fail if any log contains even one warning or error.
 check: pdf
 	@bad=0; for f in $(LIB) $(foreach e,$(EXAMPLES),examples/$(e)/$(e)); do \
 	  n=$$(grep -ac 'Overfull\|Underfull\|Error\|Missing\|Undefined\|^!' $$f.log); \
 	  echo "$$f.log: $$n"; [ "$$n" = 0 ] || bad=1; \
 	done; exit $$bad
 
-# clean은 .gw가 만들어 낸 것을 지운다. 라이브러리 API의 .go만은 남긴다.
+# Remove everything that was generated from the .gw files, except the library's .go files.
 clean:
 	rm -f $(addsuffix _test.go,$(LIB))
 	rm -f $(foreach x,$(JUNK),$(addsuffix .$(x),$(LIB)))
