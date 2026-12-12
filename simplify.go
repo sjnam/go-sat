@@ -1,4 +1,4 @@
-//line simplify.gw:42
+//line simplify.gw:57
 package sat
 
 import (
@@ -12,18 +12,18 @@ import (
 	"github.com/sjnam/go-sgb/gbflip"
 )
 
-//line simplify.gw:64
+//line simplify.gw:80
 type SimplifyParams struct {
-	Seed      int    // \.s: 난수 씨앗 (0)
-	MemMax    uint64 // \.m: |mem| 칸 수의 하한 (100000)
-	Cutoff    int    // \.c: 두 부호가 모두 이보다 많이 나오면 소거하지 않는다 (10)
-	Optimism  uint64 // \.C: $ab$가 $a+b$보다 이만큼 넘게 크면 소거하지 않는다 (25)
-	Buckets   int    // \.B: 소거 후보를 가르는 차수의 상한 (32)
-	MaxRounds int    // \.t: 소거를 되풀이하는 횟수의 상한
-	Timeout   uint64 // \.T: mem 한도
+	Seed      int    // \.s: seed for random numbers (0)
+	MemMax    uint64 // \.m: minimum number of cells in |mem| (100000)
+	Cutoff    int    // \.c: don't eliminate if both signs occur more often (10)
+	Optimism  uint64 // \.C: don't eliminate if $ab$ exceeds $a+b$ by more (25)
+	Buckets   int    // \.B: number of buckets for elimination candidates (32)
+	MaxRounds int    // \.t: maximum number of rounds of elimination
+	Timeout   uint64 // \.T: limit on mems
 }
 
-//line simplify.gw:75
+//line simplify.gw:91
 var defaultSimplifyParams = SimplifyParams{
 	MemMax:    100000,
 	Cutoff:    10,
@@ -33,27 +33,27 @@ var defaultSimplifyParams = SimplifyParams{
 	Timeout:   0x1fffffffffffffff,
 }
 
-//line simplify.gw:123
+//line simplify.gw:140
 type SimplifyStats struct {
-	IMems, Mems         uint64 // 준비와 전처리에 든 mem
-	Bytes               uint64 // 자료 구조의 바이트 수 (원본의 크기로 셈)
-	Cells               uint32 // |mem|에서 쓴 칸 수
-	Subsumptions        uint32 // 포섭으로 지운 절의 수
-	Strengthenings      uint32 // 강화한 절의 수
-	SubTries, SubFalse  uint64 // 포섭 시도와 헛짚음
-	StrTries, StrFalse  uint64 // 강화 시도와 헛짚음
-	ElimTries, FuncDeps uint64 // 소거 시도와 함수적 종속을 찾은 수
-	Vars, VarsGone      uint32 // 변수의 수와 없앤 변수의 수
-	ClausesGone         uint32 // 없앤 절의 수
-	Rounds              uint32 // 소거를 되풀이한 횟수
-	Unsat               bool   // 만족할 수 없음을 밝혔는가
+	IMems, Mems         uint64 // mems for setting up, and for preprocessing
+	Bytes               uint64 // bytes of data structures, by the original's sizes
+	Cells               uint32 // cells used in |mem|
+	Subsumptions        uint32 // clauses removed by subsumption
+	Strengthenings      uint32 // clauses strengthened
+	SubTries, SubFalse  uint64 // trials of subsumption, and false hits
+	StrTries, StrFalse  uint64 // trials of strengthening, and false hits
+	ElimTries, FuncDeps uint64 // trials of elimination, and dependencies found
+	Vars, VarsGone      uint32 // variables, and how many of them are gone
+	ClausesGone         uint32 // how many clauses are gone
+	Rounds              uint32 // rounds of elimination
+	Unsat               bool   // did we prove unsatisfiability?
 }
 
-//line simplify.gw:191
+//line simplify.gw:210
 type preprocessed struct {
-	cells []Lit     // 줄인 절들
-	erp   []erpCell // 되돌리는 자료
-	unsat bool      // 만족할 수 없음을 밝혔는가
+	cells []Lit     // the simplified clauses
+	erp   []erpCell // data for undoing the simplification
+	unsat bool      // did we prove unsatisfiability?
 }
 
 type erpCell struct {
@@ -62,43 +62,43 @@ type erpCell struct {
 }
 
 const (
-	erpFirst = 1 // 절의 첫 리터럴
-	erpDef   = 2 // 값을 정할 리터럴
+	erpFirst = 1 // the first literal of a clause
+	erpDef   = 2 // a literal to be defined
 )
 
-//line simplify.gw:304
+//line simplify.gw:337
 type simpCell struct {
-	lit, cls              uint32 // 리터럴과 절 (머리에서는 표 참고)
-	up, down, left, right uint32 // 세로와 가로의 이웃
-	sig                   uint64 // 머리의 서명
+	lit, cls              uint32 // literal and clause (see the table, for heads)
+	up, down, left, right uint32 // vertical and horizontal neighbors
+	sig                   uint64 // signature, in a head
 }
 
-//line simplify.gw:314
+//line simplify.gw:351
 type simpVar struct {
-	link   uint32 // 할 일 더미의 다음
-	status uint8  // 지금의 처지
-	stable uint8  // 최근에 건드리지 않았는가
-	blink  uint32 // 소거 후보 바구니의 다음
+	link   uint32 // next on the to-do stack
+	status uint8  // current status
+	stable uint8  // not recently touched?
+	blink  uint32 // next in a bucket of candidates
 }
 
 type simpClause struct {
-	link uint32 // 강화된 절 더미의 다음, 더미에 없으면 0
-	size uint32 // 포섭과 강화를 따질 때 쓰는 자료
+	link uint32 // next on the strengthened stack, or zero if not there
+	size uint32 // data for subsumption and strengthening
 }
 
 const (
-	varNorm     = 0 // 보통
-	elimQuiet   = 1 // 조용히 없앤다
-	elimRes     = 2 // 분해로 소거했다
-	forcedTrue  = 3 // 참으로 박는다
-	forcedFalse = 4 // 거짓으로 박는다
-	sentinel    = 1 // 강화된 절 더미의 바닥
+	varNorm     = 0 // normal
+	elimQuiet   = 1 // eliminated quietly
+	elimRes     = 2 // eliminated by resolution
+	forcedTrue  = 3 // forced to be true
+	forcedFalse = 4 // forced to be false
+	sentinel    = 1 // bottom of the strengthened stack
 )
 
-//line simplify.gw:88
+//line simplify.gw:105
 func (p *SimplifyParams) Set(opt string) error {
 	if opt == "" {
-		return errors.New("sat: 빈 선택")
+		return errors.New("sat: empty option")
 	}
 	arg := opt[1:]
 	var err error
@@ -120,18 +120,18 @@ func (p *SimplifyParams) Set(opt string) error {
 	case 'v', 'h', 'b':
 		_, err = strconv.Atoi(arg)
 	default:
-		return fmt.Errorf("sat: 모르거나 지원하지 않는 선택 %q", opt)
+		return fmt.Errorf("sat: unknown or unsupported option %q", opt)
 	}
 	if err != nil {
-		return fmt.Errorf("sat: 선택 %q: %v", opt, err)
+		return fmt.Errorf("sat: option %q: %v", opt, err)
 	}
 	return nil
 }
 
-//line simplify.gw:139
+//line simplify.gw:156
 func (s *Solver) SimplifyStats() SimplifyStats { return s.simpStats }
 
-//line simplify.gw:145
+//line simplify.gw:162
 func (st SimplifyStats) String() string {
 	var b strings.Builder
 	switch {
@@ -147,7 +147,7 @@ func (st SimplifyStats) String() string {
 	}
 	fmt.Fprintf(&b, "\nAltogether %d+%d mems, %d bytes, %d cells;", st.IMems, st.Mems, st.Bytes, st.Cells)
 
-//line simplify.gw:164
+//line simplify.gw:181
 	if st.Subsumptions+st.Strengthenings != 0 {
 		fmt.Fprintf(&b, "\n %d subsumption%s, %d strengthening%s.",
 			st.Subsumptions, plural(uint64(st.Subsumptions), "", "s"),
@@ -160,11 +160,11 @@ func (st SimplifyStats) String() string {
 			ratio(st.FuncDeps, st.ElimTries), st.ElimTries)
 	}
 
-//line simplify.gw:160
+//line simplify.gw:177
 	return b.String()
 }
 
-//line simplify.gw:179
+//line simplify.gw:197
 func ratio(a, b uint64) float64 {
 	if b == 0 {
 		return 0
@@ -172,10 +172,10 @@ func ratio(a, b uint64) float64 {
 	return float64(a) / float64(b)
 }
 
-//line simplify.gw:219
+//line simplify.gw:241
 func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 
-//line simplify.gw:249
+//line simplify.gw:273
 	var (
 		b, c, cc, j, k, l, ll, p, pp, q, qq, r uint32
 		sz, u, uu, v, vv, w, x                 uint32
@@ -185,56 +185,56 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 		cur                                    int
 	)
 
-//line simplify.gw:259
+//line simplify.gw:283
 	var (
 		status               Status
 		err                  error
 		par                  SimplifyParams
 		rng                  *gbflip.RNG
-		pre                  *preprocessed // 결과
+		pre                  *preprocessed // the result
 		vars, clauses, cells uint32
 		imems, mems, bytes   uint64
 	)
 
-//line simplify.gw:336
+//line simplify.gw:373
 	var (
 		mem                    []simpCell
-		memMax                 uint64 // |mem|의 칸 수
-		litHeadTop, clsHeadTop uint32 // 리터럴 머리와 절 머리가 끝나는 곳
-		xcells                 uint32 // 한 번이라도 쓴 칸 수
-		avail                  uint32 // 빈칸 더미의 꼭대기
-		toDo                   uint32 // 할 일 더미의 꼭대기
-		strengthened           uint32 // 강화된 절 더미의 꼭대기
+		memMax                 uint64 // number of cells in |mem|
+		litHeadTop, clsHeadTop uint32 // where the literal heads and the clause heads end
+		xcells                 uint32 // how many cells have ever been used?
+		avail                  uint32 // top of the stack of free cells
+		toDo                   uint32 // top of the to-do stack
+		strengthened           uint32 // top of the strengthened stack
 		vmem                   []simpVar
-		lmem                   []uint64     // 리터럴마다 소거에 쓰는 도장
-		cmem                   []simpClause // 절마다, 첨자는 절 번호에서 |litHeadTop|을 뺀 것
+		lmem                   []uint64     // for each literal, a stamp used in elimination
+		cmem                   []simpClause // for each clause; subtract |litHeadTop| to get the index
 		varsGone, clausesGone  uint32
-		round                  uint32 // 소거를 되풀이한 횟수, 원본의 |time|
+		round                  uint32 // the current round of elimination (the original's |time|)
 		bucket                 []uint32
 	)
 
-//line simplify.gw:576
+//line simplify.gw:626
 	var nextCheck uint64 = checkEvery
 
-//line simplify.gw:735
+//line simplify.gw:792
 	var (
 		subTotal, strTotal                     uint32
 		subTries, subFalse, strTries, strFalse uint64
 	)
 
-//line simplify.gw:1043
+//line simplify.gw:1114
 	var (
-		stamp        uint64 // 한 번에 하나뿐인 도장
-		beta0        uint32 // 좋은 가르기의 $\beta^{(0)}$ 절
-		alpha0       bool   // |c|가 $\alpha^{(0)}$에 드는가
-		lastNew      uint32 // 마지막으로 만든 분해 결과의 첫 칸
-		alf, bet     uint32 // $\alpha_i$와 $\beta_j$를 훑는 칸
-		clausesSaved int    // |x|를 없애면 줄어드는 절의 수
+		stamp        uint64 // a time stamp for unique identification
+		beta0        uint32 // a clause that defines $\beta^{(0)}$ in a good partition
+		alpha0       bool   // is |c| part of $\alpha^{(0)}$?
+		lastNew      uint32 // the beginning of the last new resolvent
+		alf, bet     uint32 // cells that run through the $\alpha_i$ and $\beta_j$
+		clausesSaved int    // eliminating |x| saves at most this many clauses
 		elimTries    uint64
 		funcTotal    uint64
 	)
 
-//line simplify.gw:221
+//line simplify.gw:243
 	s.pre, s.simpStats = nil, SimplifyStats{}
 	if s.empty {
 		s.pre, s.simpStats.Unsat = &preprocessed{unsat: true}, true
@@ -244,10 +244,10 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 		return Unknown, nil
 	}
 
-//line simplify.gw:272
+//line simplify.gw:298
 	par = s.SimplifyParams
 	if par.Cutoff < 0 || par.MaxRounds < 0 {
-		return Unknown, errors.New("sat: 전처리 매개변수가 범위를 벗어났다")
+		return Unknown, errors.New("sat: preprocessing parameter out of range")
 	}
 	vars, clauses, cells = uint32(s.NumVars()), uint32(s.clauses), uint32(len(s.cells))
 	rng = gbflip.New(int64(par.Seed))
@@ -256,9 +256,9 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 	}
 	pre = &preprocessed{}
 
-//line simplify.gw:230
+//line simplify.gw:252
 
-//line simplify.gw:364
+//line simplify.gw:404
 	litHeadTop = vars + vars + 2
 	clsHeadTop = litHeadTop + clauses
 	xcells = clsHeadTop + cells + 1
@@ -273,11 +273,11 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 	bytes = memMax*24 + uint64(vars+1)*24
 	vmem = make([]simpVar, vars+1)
 
-//line simplify.gw:382
+//line simplify.gw:422
 	for l = 2; l < litHeadTop; l++ {
 		mems++
 		mem[l].down = l
-//line simplify.gw:384
+//line simplify.gw:424
 	}
 	cur = len(s.cells)
 	for c, j = clauses, clsHeadTop; c != 0; c-- {
@@ -289,63 +289,63 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 			mems++
 			mem[j].lit = p
 			mem[j].cls = cc
-//line simplify.gw:393
+//line simplify.gw:433
 			mems += 3
 			mem[j].down = mem[p].down
 			mem[p].down = j
 			j++
-//line simplify.gw:394
+//line simplify.gw:434
 			if x&uint32(firstLit) != 0 {
 				break
 			}
 		}
 		mems++
 		mem[cc].left = cc
-//line simplify.gw:399
+//line simplify.gw:439
 	}
 	if j != clsHeadTop+cells {
-		panic("sat: 이럴 수는 없다 (cells)")
+		panic("sat: this can't happen (cells)")
 	}
 
-//line simplify.gw:407
+//line simplify.gw:448
 	for c = vars; c != 0; c-- {
 		mems += 2
 		vmem[c].stable = 0
 		vmem[c].status = varNorm
-//line simplify.gw:409
+//line simplify.gw:450
 	}
 
-//line simplify.gw:416
+//line simplify.gw:459
 	for l = 2; l < litHeadTop; l++ {
 
-//line simplify.gw:427
+//line simplify.gw:470
 		for j, k, sz = l, mem[l].down, 0; k >= litHeadTop; mems, j, k = mems+1, k, mem[k].down {
 			mems++
 			mem[k].up = j
-//line simplify.gw:429
+//line simplify.gw:472
 			mems++
 			c = mem[k].cls
-//line simplify.gw:430
+//line simplify.gw:473
 			mems += 3
 			mem[k].left = mem[c].left
 			mem[c].left = k
-//line simplify.gw:431
+//line simplify.gw:474
 			sz++
 		}
 		if k != l {
-			panic("sat: 이럴 수는 없다 (lit init)")
+			panic("sat: this can't happen (lit init)")
 		}
 		mems++
 		mem[l].lit = sz
 		mem[l].cls = 0
-//line simplify.gw:437
+//line simplify.gw:480
 		mems++
 		mem[l].up = j
-//line simplify.gw:438
+//line simplify.gw:481
 		if sz == 0 {
 			w = l
 
-//line simplify.gw:503
+//line simplify.gw:550
 			kv = w >> 1
 			mems++
 			if vmem[kv].status == varNorm {
@@ -357,72 +357,72 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 				}
 				vmem[kv].link = toDo
 				toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 			} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 				mems++
 				vmem[kv].status = elimQuiet
 				vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 			}
 
-//line simplify.gw:441
+//line simplify.gw:484
 		} else {
 
-//line simplify.gw:449
+//line simplify.gw:493
 			if rbits < 0x40 {
 				mems += 4
 				rbits = uint32(rng.Next()) | 1<<30
-//line simplify.gw:451
+//line simplify.gw:495
 			}
 			mems++
 			mem[l].sig = 1 << (rbits & 0x3f)
-//line simplify.gw:453
+//line simplify.gw:497
 			rbits >>= 6
 			if rbits < 0x40 {
 				mems += 4
 				rbits = uint32(rng.Next()) | 1<<30
-//line simplify.gw:456
+//line simplify.gw:500
 			}
 			mems++
 			mem[l].sig |= 1 << (rbits & 0x3f)
-//line simplify.gw:458
+//line simplify.gw:502
 			rbits >>= 6
 
-//line simplify.gw:443
+//line simplify.gw:486
 		}
 
-//line simplify.gw:418
+//line simplify.gw:461
 	}
 	for c = l; c < clsHeadTop; c++ {
 
-//line simplify.gw:461
+//line simplify.gw:505
 		bits = 0
 		for j, k, sz = c, mem[c].left, 0; k >= clsHeadTop; mems, j, k = mems+1, k, mem[k].left {
 			mems++
 			mem[k].right = j
-//line simplify.gw:464
+//line simplify.gw:508
 			mems++
 			w = mem[k].lit
-//line simplify.gw:465
+//line simplify.gw:509
 			mems++
 			bits |= mem[w].sig
-//line simplify.gw:466
+//line simplify.gw:510
 			sz++
 		}
 		if k != c {
-			panic("sat: 이럴 수는 없다 (cls init)")
+			panic("sat: this can't happen (cls init)")
 		}
 		mems++
 		mem[c].cls = sz
 		mem[c].lit = 0
-//line simplify.gw:472
+//line simplify.gw:516
 		mems += 2
 		mem[c].sig = bits
 		mem[c].right = j
-//line simplify.gw:473
+//line simplify.gw:517
 		if sz <= 1 {
 
-//line simplify.gw:481
+//line simplify.gw:526
 			kv = w >> 1
 			mems++
 			if w&1 != 0 {
@@ -431,7 +431,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 					vmem[kv].status = forcedFalse
 					vmem[kv].link = toDo
 					toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 				} else if vmem[kv].status == forcedTrue {
 					goto unsat
 				}
@@ -441,24 +441,24 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 					vmem[kv].status = forcedTrue
 					vmem[kv].link = toDo
 					toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 				} else if vmem[kv].status == forcedFalse {
 					goto unsat
 				}
 			}
 
-//line simplify.gw:475
+//line simplify.gw:519
 		}
 
-//line simplify.gw:421
+//line simplify.gw:464
 	}
 
-//line simplify.gw:520
+//line simplify.gw:568
 	lmem = make([]uint64, litHeadTop)
 	for l = 0; l < litHeadTop; l++ {
 		mems++
 		lmem[l] = 0
-//line simplify.gw:523
+//line simplify.gw:571
 	}
 	cmem = make([]simpClause, clauses)
 	if par.Buckets < 2 {
@@ -467,31 +467,31 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 	bucket = make([]uint32, par.Buckets+1)
 	bytes += uint64(litHeadTop)*8 + uint64(clauses)*8 + uint64(par.Buckets+1)*4
 
-//line simplify.gw:231
+//line simplify.gw:253
 	imems, mems = mems, 0
 
-//line simplify.gw:1316
+//line simplify.gw:1399
 	mems++
 	cmem[0].link = sentinel
 	cmem[0].size = 0
-//line simplify.gw:1317
+//line simplify.gw:1400
 	for c = litHeadTop + 1; c < clsHeadTop; c++ {
 		mems++
 		cmem[c-litHeadTop].link = c - 1
 		cmem[c-litHeadTop].size = 0
-//line simplify.gw:1319
+//line simplify.gw:1402
 	}
 	strengthened = c - 1
 
-//line simplify.gw:860
+//line simplify.gw:920
 	csave = c
 
-//line simplify.gw:541
+//line simplify.gw:591
 	for toDo != 0 {
 		k = toDo
 		mems++
 		toDo = vmem[k].link
-//line simplify.gw:544
+//line simplify.gw:594
 		if vmem[k].status != elimQuiet {
 			if vmem[k].status == forcedTrue {
 				l = k + k
@@ -501,36 +501,36 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 			pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 			mems++
 			vmem[k].stable = 1
-//line simplify.gw:552
+//line simplify.gw:602
 
-//line simplify.gw:620
+//line simplify.gw:672
 			for mems, ll = mems+1, mem[l].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 				mems++
 				cd = mem[ll].cls
-//line simplify.gw:622
+//line simplify.gw:674
 				for mems, p = mems+1, mem[cd].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 					if p != ll {
 						mems++
 						w = mem[p].lit
-//line simplify.gw:625
+//line simplify.gw:677
 
-//line simplify.gw:639
+//line simplify.gw:693
 						mems++
 						q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 						mems += 2
 						mem[q].down = r
 						mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 						mems++
 						vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 						mems += 2
 						mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 						if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 							kv = w >> 1
 							mems++
 							if vmem[kv].status == varNorm {
@@ -542,54 +542,54 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 								}
 								vmem[kv].link = toDo
 								toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 							} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 								mems++
 								vmem[kv].status = elimQuiet
 								vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 							}
 
-//line simplify.gw:645
+//line simplify.gw:699
 						}
 
-//line simplify.gw:626
+//line simplify.gw:678
 					}
 				}
 				mems++
 				mem[mem[cd].right].left = avail
 				avail = mem[cd].left
-//line simplify.gw:629
+//line simplify.gw:681
 				mems++
 				mem[cd].cls = 0
 				clausesGone++
-//line simplify.gw:630
+//line simplify.gw:682
 			}
 
-//line simplify.gw:553
+//line simplify.gw:603
 
-//line simplify.gw:583
+//line simplify.gw:634
 			for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 				mems++
 				cd = mem[ll].cls
-//line simplify.gw:585
+//line simplify.gw:636
 				mems++
 				p, q = mem[ll].left, mem[ll].right
-//line simplify.gw:586
+//line simplify.gw:637
 				mems += 2
 				mem[p].right = q
 				mem[q].left = p
-//line simplify.gw:587
+//line simplify.gw:638
 				mems++
 				mem[ll].left = avail
 				avail = ll
-//line simplify.gw:588
+//line simplify.gw:639
 				mems++
 				j = mem[cd].cls - 1
-//line simplify.gw:589
+//line simplify.gw:640
 				mems++
 				mem[cd].cls = j
-//line simplify.gw:590
+//line simplify.gw:641
 				if j == 1 {
 					mems++
 					if p == cd {
@@ -598,7 +598,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 						w = mem[p].lit
 					}
 
-//line simplify.gw:481
+//line simplify.gw:526
 					kv = w >> 1
 					mems++
 					if w&1 != 0 {
@@ -607,7 +607,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 							vmem[kv].status = forcedFalse
 							vmem[kv].link = toDo
 							toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 						} else if vmem[kv].status == forcedTrue {
 							goto unsat
 						}
@@ -617,45 +617,45 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 							vmem[kv].status = forcedTrue
 							vmem[kv].link = toDo
 							toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 						} else if vmem[kv].status == forcedFalse {
 							goto unsat
 						}
 					}
 
-//line simplify.gw:598
+//line simplify.gw:649
 				}
 
-//line simplify.gw:604
+//line simplify.gw:655
 				bits2 = 0
 				for mems, t2 = mems+1, mem[cd].right; t2 >= clsHeadTop; mems, t2 = mems+1, mem[t2].right {
 					mems += 2
 					bits2 |= mem[mem[t2].lit].sig
-//line simplify.gw:607
+//line simplify.gw:658
 				}
 				mems++
 				mem[cd].sig = bits2
 
-//line simplify.gw:600
+//line simplify.gw:651
 
-//line simplify.gw:611
+//line simplify.gw:662
 				mems++
 				if cmem[cd-litHeadTop].link == 0 {
 					mems++
 					cmem[cd-litHeadTop].link = strengthened
 					strengthened = cd
-//line simplify.gw:614
+//line simplify.gw:665
 				}
 
-//line simplify.gw:601
+//line simplify.gw:652
 			}
 
-//line simplify.gw:554
+//line simplify.gw:604
 		}
 		varsGone++
 	}
 
-//line simplify.gw:563
+//line simplify.gw:613
 	if mems > par.Timeout {
 		err = ErrTimeout
 		goto finishUp
@@ -668,42 +668,42 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 		}
 	}
 
-//line simplify.gw:862
+//line simplify.gw:922
 	for strengthened != sentinel {
 		c = strengthened
 		mems++
 		strengthened = cmem[c-litHeadTop].link
-//line simplify.gw:865
+//line simplify.gw:925
 		mems++
 		if mem[c].cls != 0 {
 			mems++
 			cmem[c-litHeadTop].link = 0
-//line simplify.gw:868
+//line simplify.gw:928
 
-//line simplify.gw:680
+//line simplify.gw:735
 			mems += 3
 			p = mem[c].right
 			l = mem[p].lit
 			k = mem[l].lit
-//line simplify.gw:681
+//line simplify.gw:736
 			for mems, p = mems+1, mem[p].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 				mems++
 				ll = mem[p].lit
-//line simplify.gw:683
+//line simplify.gw:738
 				mems++
 				if mem[ll].lit < k {
 					k, l = mem[ll].lit, ll
 				}
 			}
 
-//line simplify.gw:656
+//line simplify.gw:711
 			mems += 3
 			sz, bits, v = mem[c].cls, mem[c].sig, mem[c].left
-//line simplify.gw:657
+//line simplify.gw:712
 			for mems, pp = mems+1, mem[l].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp].down {
 				mems++
 				cc = mem[pp].cls
-//line simplify.gw:659
+//line simplify.gw:714
 				if cc == c {
 					continue
 				}
@@ -717,78 +717,78 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 					continue
 				}
 
-//line simplify.gw:693
+//line simplify.gw:749
 				mems++
 				q, qq = v, mem[cc].left
-//line simplify.gw:694
+//line simplify.gw:750
 				for {
 					mems += 2
 					l, ll = mem[q].lit, mem[qq].lit
-//line simplify.gw:696
+//line simplify.gw:752
 
-//line simplify.gw:713
+//line simplify.gw:769
 					for l < ll {
 						mems++
 						qq = mem[qq].left
-//line simplify.gw:715
+//line simplify.gw:771
 						if qq < clsHeadTop {
 							ll = 0
 						} else {
 							mems++
 							ll = mem[qq].lit
-//line simplify.gw:719
+//line simplify.gw:775
 						}
 					}
 
-//line simplify.gw:697
+//line simplify.gw:753
 					if l > ll {
 						break
 					}
 					mems++
 					q = mem[q].left
-//line simplify.gw:701
+//line simplify.gw:757
 					if q < clsHeadTop {
 						l = 0
 						break
 					}
 					mems++
 					qq = mem[qq].left
-//line simplify.gw:706
+//line simplify.gw:762
 					if qq < clsHeadTop {
 						ll = 0
 						break
 					}
 				}
 
-//line simplify.gw:672
+//line simplify.gw:727
 				if l > ll {
 					subFalse++
 				} else {
 
-//line simplify.gw:723
+//line simplify.gw:779
 					subTotal++
 					for mems, p = mems+1, mem[cc].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 						mems++
 						w = mem[p].lit
-//line simplify.gw:726
+//line simplify.gw:782
 
-//line simplify.gw:639
+//line simplify.gw:693
 						mems++
 						q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 						mems += 2
 						mem[q].down = r
 						mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 						mems++
 						vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 						mems += 2
 						mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 						if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 							kv = w >> 1
 							mems++
 							if vmem[kv].status == varNorm {
@@ -800,39 +800,39 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 								}
 								vmem[kv].link = toDo
 								toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 							} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 								mems++
 								vmem[kv].status = elimQuiet
 								vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 							}
 
-//line simplify.gw:645
+//line simplify.gw:699
 						}
 
-//line simplify.gw:727
+//line simplify.gw:783
 					}
 					mems++
 					mem[mem[cc].right].left = avail
 					avail = mem[cc].left
-//line simplify.gw:729
+//line simplify.gw:785
 					mems++
 					mem[cc].cls = 0
 					clausesGone++
 
-//line simplify.gw:676
+//line simplify.gw:731
 				}
 			}
 
-//line simplify.gw:869
+//line simplify.gw:929
 
-//line simplify.gw:541
+//line simplify.gw:591
 			for toDo != 0 {
 				k = toDo
 				mems++
 				toDo = vmem[k].link
-//line simplify.gw:544
+//line simplify.gw:594
 				if vmem[k].status != elimQuiet {
 					if vmem[k].status == forcedTrue {
 						l = k + k
@@ -842,36 +842,36 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 					pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 					mems++
 					vmem[k].stable = 1
-//line simplify.gw:552
+//line simplify.gw:602
 
-//line simplify.gw:620
+//line simplify.gw:672
 					for mems, ll = mems+1, mem[l].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 						mems++
 						cd = mem[ll].cls
-//line simplify.gw:622
+//line simplify.gw:674
 						for mems, p = mems+1, mem[cd].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 							if p != ll {
 								mems++
 								w = mem[p].lit
-//line simplify.gw:625
+//line simplify.gw:677
 
-//line simplify.gw:639
+//line simplify.gw:693
 								mems++
 								q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 								mems += 2
 								mem[q].down = r
 								mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 								mems++
 								vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 								mems += 2
 								mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 								if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 									kv = w >> 1
 									mems++
 									if vmem[kv].status == varNorm {
@@ -883,54 +883,54 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										}
 										vmem[kv].link = toDo
 										toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 									} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 										mems++
 										vmem[kv].status = elimQuiet
 										vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 									}
 
-//line simplify.gw:645
+//line simplify.gw:699
 								}
 
-//line simplify.gw:626
+//line simplify.gw:678
 							}
 						}
 						mems++
 						mem[mem[cd].right].left = avail
 						avail = mem[cd].left
-//line simplify.gw:629
+//line simplify.gw:681
 						mems++
 						mem[cd].cls = 0
 						clausesGone++
-//line simplify.gw:630
+//line simplify.gw:682
 					}
 
-//line simplify.gw:553
+//line simplify.gw:603
 
-//line simplify.gw:583
+//line simplify.gw:634
 					for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 						mems++
 						cd = mem[ll].cls
-//line simplify.gw:585
+//line simplify.gw:636
 						mems++
 						p, q = mem[ll].left, mem[ll].right
-//line simplify.gw:586
+//line simplify.gw:637
 						mems += 2
 						mem[p].right = q
 						mem[q].left = p
-//line simplify.gw:587
+//line simplify.gw:638
 						mems++
 						mem[ll].left = avail
 						avail = ll
-//line simplify.gw:588
+//line simplify.gw:639
 						mems++
 						j = mem[cd].cls - 1
-//line simplify.gw:589
+//line simplify.gw:640
 						mems++
 						mem[cd].cls = j
-//line simplify.gw:590
+//line simplify.gw:641
 						if j == 1 {
 							mems++
 							if p == cd {
@@ -939,7 +939,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 								w = mem[p].lit
 							}
 
-//line simplify.gw:481
+//line simplify.gw:526
 							kv = w >> 1
 							mems++
 							if w&1 != 0 {
@@ -948,7 +948,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 									vmem[kv].status = forcedFalse
 									vmem[kv].link = toDo
 									toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 								} else if vmem[kv].status == forcedTrue {
 									goto unsat
 								}
@@ -958,45 +958,45 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 									vmem[kv].status = forcedTrue
 									vmem[kv].link = toDo
 									toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 								} else if vmem[kv].status == forcedFalse {
 									goto unsat
 								}
 							}
 
-//line simplify.gw:598
+//line simplify.gw:649
 						}
 
-//line simplify.gw:604
+//line simplify.gw:655
 						bits2 = 0
 						for mems, t2 = mems+1, mem[cd].right; t2 >= clsHeadTop; mems, t2 = mems+1, mem[t2].right {
 							mems += 2
 							bits2 |= mem[mem[t2].lit].sig
-//line simplify.gw:607
+//line simplify.gw:658
 						}
 						mems++
 						mem[cd].sig = bits2
 
-//line simplify.gw:600
+//line simplify.gw:651
 
-//line simplify.gw:611
+//line simplify.gw:662
 						mems++
 						if cmem[cd-litHeadTop].link == 0 {
 							mems++
 							cmem[cd-litHeadTop].link = strengthened
 							strengthened = cd
-//line simplify.gw:614
+//line simplify.gw:665
 						}
 
-//line simplify.gw:601
+//line simplify.gw:652
 					}
 
-//line simplify.gw:554
+//line simplify.gw:604
 				}
 				varsGone++
 			}
 
-//line simplify.gw:563
+//line simplify.gw:613
 			if mems > par.Timeout {
 				err = ErrTimeout
 				goto finishUp
@@ -1009,24 +1009,24 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 				}
 			}
 
-//line simplify.gw:870
+//line simplify.gw:930
 
-//line simplify.gw:876
+//line simplify.gw:936
 			mems++
 			if mem[c].cls != 0 {
 				specialcase = 0
 
-//line simplify.gw:747
+//line simplify.gw:805
 				mems += 3
 				sz, bits, v = mem[c].cls, mem[c].sig, mem[c].left
-//line simplify.gw:748
+//line simplify.gw:806
 				for mems, vv = mems+1, v; vv >= clsHeadTop; mems, vv = mems+1, mem[vv].left {
 					mems++
 					u = mem[vv].lit
-//line simplify.gw:750
+//line simplify.gw:808
 					if specialcase != 0 {
 
-//line simplify.gw:1402
+//line simplify.gw:1491
 						mems++
 						if mem[u^1].cls != round {
 							continue
@@ -1040,16 +1040,16 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 							continue
 						}
 
-//line simplify.gw:752
+//line simplify.gw:810
 					}
 					mems++
 					ubits = bits &^ mem[u].sig
-//line simplify.gw:754
+//line simplify.gw:812
 					for mems, pp = mems+1, mem[u^1].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp].down {
 						strTries++
 						mems++
 						cc = mem[pp].cls
-//line simplify.gw:757
+//line simplify.gw:815
 						mems++
 						if ubits&^mem[cc].sig != 0 {
 							continue
@@ -1059,80 +1059,80 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 							continue
 						}
 
-//line simplify.gw:775
+//line simplify.gw:833
 						mems++
 						q, qq = v, mem[cc].left
-//line simplify.gw:776
+//line simplify.gw:834
 						for {
 							mems += 2
 							l, ll = mem[q].lit, mem[qq].lit
-//line simplify.gw:778
+//line simplify.gw:836
 							if l == u {
 								l ^= 1
 							}
 
-//line simplify.gw:713
+//line simplify.gw:769
 							for l < ll {
 								mems++
 								qq = mem[qq].left
-//line simplify.gw:715
+//line simplify.gw:771
 								if qq < clsHeadTop {
 									ll = 0
 								} else {
 									mems++
 									ll = mem[qq].lit
-//line simplify.gw:719
+//line simplify.gw:775
 								}
 							}
 
-//line simplify.gw:782
+//line simplify.gw:840
 							if l > ll {
 								break
 							}
 							mems++
 							q = mem[q].left
-//line simplify.gw:786
+//line simplify.gw:844
 							if q < clsHeadTop {
 								l = 0
 								break
 							}
 							mems++
 							qq = mem[qq].left
-//line simplify.gw:791
+//line simplify.gw:849
 							if qq < clsHeadTop {
 								ll = 0
 								break
 							}
 						}
 
-//line simplify.gw:766
+//line simplify.gw:824
 						if l > ll {
 							strFalse++
 						} else {
 
-//line simplify.gw:801
+//line simplify.gw:860
 							ccbits = 0
 							strTotal++
 							for mems, p = mems+1, mem[cc].right; ; mems, p = mems+1, mem[p].right {
 								mems++
 								w = mem[p].lit
-//line simplify.gw:805
+//line simplify.gw:864
 								mems++
 								vmem[w>>1].stable = 0
-//line simplify.gw:806
+//line simplify.gw:865
 								if w == u^1 {
 									break
 								}
 								mems++
 								ccbits |= mem[w].sig
-//line simplify.gw:810
+//line simplify.gw:869
 							}
 							mems += 2
 							mem[w].lit--
-//line simplify.gw:812
+//line simplify.gw:871
 							if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 								kv = w >> 1
 								mems++
 								if vmem[kv].status == varNorm {
@@ -1144,64 +1144,64 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 									}
 									vmem[kv].link = toDo
 									toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 								} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 									mems++
 									vmem[kv].status = elimQuiet
 									vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 								}
 
-//line simplify.gw:814
+//line simplify.gw:873
 							}
 
-//line simplify.gw:831
+//line simplify.gw:890
 							mems++
 							q, w = mem[p].up, mem[p].down
-//line simplify.gw:832
+//line simplify.gw:891
 							mems += 2
 							mem[q].down = w
 							mem[w].up = q
-//line simplify.gw:833
+//line simplify.gw:892
 							mems++
 							q, w = mem[p].right, mem[p].left
-//line simplify.gw:834
+//line simplify.gw:893
 							mems += 2
 							mem[q].left = w
 							mem[w].right = q
-//line simplify.gw:835
+//line simplify.gw:894
 							mems++
 							mem[p].left = avail
 							avail = p
 
-//line simplify.gw:816
+//line simplify.gw:875
 							for p = q; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 								mems++
 								q = mem[p].lit
-//line simplify.gw:818
+//line simplify.gw:877
 								mems++
 								vmem[q>>1].stable = 0
-//line simplify.gw:819
+//line simplify.gw:878
 								mems++
 								ccbits |= mem[q].sig
-//line simplify.gw:820
+//line simplify.gw:879
 							}
 							mems++
 							mem[cc].sig = ccbits
 
-//line simplify.gw:841
+//line simplify.gw:901
 							mems += 2
 							mem[cc].cls--
-//line simplify.gw:842
+//line simplify.gw:902
 							if mem[cc].cls <= 1 {
 								if mem[cc].cls == 0 {
-									panic("sat: 이럴 수는 없다 (strengthening)")
+									panic("sat: this can't happen (strengthening)")
 								}
 								mems += 2
 								w = mem[mem[cc].right].lit
-//line simplify.gw:847
+//line simplify.gw:907
 
-//line simplify.gw:481
+//line simplify.gw:526
 								kv = w >> 1
 								mems++
 								if w&1 != 0 {
@@ -1210,7 +1210,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										vmem[kv].status = forcedFalse
 										vmem[kv].link = toDo
 										toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 									} else if vmem[kv].status == forcedTrue {
 										goto unsat
 									}
@@ -1220,37 +1220,37 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										vmem[kv].status = forcedTrue
 										vmem[kv].link = toDo
 										toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 									} else if vmem[kv].status == forcedFalse {
 										goto unsat
 									}
 								}
 
-//line simplify.gw:848
+//line simplify.gw:908
 							}
 
-//line simplify.gw:823
+//line simplify.gw:882
 							mems++
 							if cmem[cc-litHeadTop].link == 0 {
 								mems++
 								cmem[cc-litHeadTop].link = strengthened
 								strengthened = cc
-//line simplify.gw:826
+//line simplify.gw:885
 							}
 
-//line simplify.gw:770
+//line simplify.gw:828
 						}
 					}
 				}
 
-//line simplify.gw:880
+//line simplify.gw:940
 
-//line simplify.gw:541
+//line simplify.gw:591
 				for toDo != 0 {
 					k = toDo
 					mems++
 					toDo = vmem[k].link
-//line simplify.gw:544
+//line simplify.gw:594
 					if vmem[k].status != elimQuiet {
 						if vmem[k].status == forcedTrue {
 							l = k + k
@@ -1260,36 +1260,36 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 						pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 						mems++
 						vmem[k].stable = 1
-//line simplify.gw:552
+//line simplify.gw:602
 
-//line simplify.gw:620
+//line simplify.gw:672
 						for mems, ll = mems+1, mem[l].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 							mems++
 							cd = mem[ll].cls
-//line simplify.gw:622
+//line simplify.gw:674
 							for mems, p = mems+1, mem[cd].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 								if p != ll {
 									mems++
 									w = mem[p].lit
-//line simplify.gw:625
+//line simplify.gw:677
 
-//line simplify.gw:639
+//line simplify.gw:693
 									mems++
 									q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 									mems += 2
 									mem[q].down = r
 									mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 									mems++
 									vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 									mems += 2
 									mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 									if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 										kv = w >> 1
 										mems++
 										if vmem[kv].status == varNorm {
@@ -1301,54 +1301,54 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											}
 											vmem[kv].link = toDo
 											toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 										} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 											mems++
 											vmem[kv].status = elimQuiet
 											vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 										}
 
-//line simplify.gw:645
+//line simplify.gw:699
 									}
 
-//line simplify.gw:626
+//line simplify.gw:678
 								}
 							}
 							mems++
 							mem[mem[cd].right].left = avail
 							avail = mem[cd].left
-//line simplify.gw:629
+//line simplify.gw:681
 							mems++
 							mem[cd].cls = 0
 							clausesGone++
-//line simplify.gw:630
+//line simplify.gw:682
 						}
 
-//line simplify.gw:553
+//line simplify.gw:603
 
-//line simplify.gw:583
+//line simplify.gw:634
 						for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 							mems++
 							cd = mem[ll].cls
-//line simplify.gw:585
+//line simplify.gw:636
 							mems++
 							p, q = mem[ll].left, mem[ll].right
-//line simplify.gw:586
+//line simplify.gw:637
 							mems += 2
 							mem[p].right = q
 							mem[q].left = p
-//line simplify.gw:587
+//line simplify.gw:638
 							mems++
 							mem[ll].left = avail
 							avail = ll
-//line simplify.gw:588
+//line simplify.gw:639
 							mems++
 							j = mem[cd].cls - 1
-//line simplify.gw:589
+//line simplify.gw:640
 							mems++
 							mem[cd].cls = j
-//line simplify.gw:590
+//line simplify.gw:641
 							if j == 1 {
 								mems++
 								if p == cd {
@@ -1357,7 +1357,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 									w = mem[p].lit
 								}
 
-//line simplify.gw:481
+//line simplify.gw:526
 								kv = w >> 1
 								mems++
 								if w&1 != 0 {
@@ -1366,7 +1366,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										vmem[kv].status = forcedFalse
 										vmem[kv].link = toDo
 										toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 									} else if vmem[kv].status == forcedTrue {
 										goto unsat
 									}
@@ -1376,45 +1376,45 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										vmem[kv].status = forcedTrue
 										vmem[kv].link = toDo
 										toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 									} else if vmem[kv].status == forcedFalse {
 										goto unsat
 									}
 								}
 
-//line simplify.gw:598
+//line simplify.gw:649
 							}
 
-//line simplify.gw:604
+//line simplify.gw:655
 							bits2 = 0
 							for mems, t2 = mems+1, mem[cd].right; t2 >= clsHeadTop; mems, t2 = mems+1, mem[t2].right {
 								mems += 2
 								bits2 |= mem[mem[t2].lit].sig
-//line simplify.gw:607
+//line simplify.gw:658
 							}
 							mems++
 							mem[cd].sig = bits2
 
-//line simplify.gw:600
+//line simplify.gw:651
 
-//line simplify.gw:611
+//line simplify.gw:662
 							mems++
 							if cmem[cd-litHeadTop].link == 0 {
 								mems++
 								cmem[cd-litHeadTop].link = strengthened
 								strengthened = cd
-//line simplify.gw:614
+//line simplify.gw:665
 							}
 
-//line simplify.gw:601
+//line simplify.gw:652
 						}
 
-//line simplify.gw:554
+//line simplify.gw:604
 					}
 					varsGone++
 				}
 
-//line simplify.gw:563
+//line simplify.gw:613
 				if mems > par.Timeout {
 					err = ErrTimeout
 					goto finishUp
@@ -1427,29 +1427,29 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 					}
 				}
 
-//line simplify.gw:881
+//line simplify.gw:941
 				mems++
 				mem[c].lit = round
-//line simplify.gw:882
+//line simplify.gw:942
 				mems++
 				cmem[c-litHeadTop].size = 0
-//line simplify.gw:883
+//line simplify.gw:943
 			}
 
-//line simplify.gw:871
+//line simplify.gw:931
 		}
 	}
 	c = csave
 
-//line simplify.gw:1305
+//line simplify.gw:1388
 	for round = 1; round <= uint32(par.MaxRounds); round++ {
 		progress = varsGone
 
-//line simplify.gw:1157
+//line simplify.gw:1234
 		for b = 2; b <= uint32(par.Buckets); b++ {
 			mems++
 			bucket[b] = 0
-//line simplify.gw:1159
+//line simplify.gw:1236
 		}
 		for x = vars; x != 0; x-- {
 			mems++
@@ -1457,12 +1457,12 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 				continue
 			}
 			if vmem[x].status != varNorm {
-				panic("sat: 이럴 수는 없다 (touched and eliminated)")
+				panic("sat: this can't happen (touched and eliminated)")
 			}
 			l = x + x
 			mems += 2
 			p, q = mem[l].lit, mem[l+1].lit
-//line simplify.gw:1170
+//line simplify.gw:1247
 			if p > uint32(par.Cutoff) && q > uint32(par.Cutoff) {
 				goto reject
 			}
@@ -1473,18 +1473,18 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 			b = min(b, uint32(par.Buckets))
 			mems += 2
 			vmem[x].blink = bucket[b]
-//line simplify.gw:1179
+//line simplify.gw:1256
 			mems++
 			bucket[b] = x
-//line simplify.gw:1180
+//line simplify.gw:1257
 			continue
 		reject:
 			mems++
 			vmem[x].stable = 1
-//line simplify.gw:1183
+//line simplify.gw:1260
 		}
 
-//line simplify.gw:1140
+//line simplify.gw:1217
 		for b = 2; b <= uint32(par.Buckets); b++ {
 			mems++
 			if bucket[b] != 0 {
@@ -1492,11 +1492,11 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 					mems++
 					if vmem[x].stable == 0 {
 
-//line simplify.gw:1061
+//line simplify.gw:1135
 						l = x + x
 						mems += 2
 						clausesSaved = int(mem[l].lit + mem[l+1].lit)
-//line simplify.gw:1063
+//line simplify.gw:1137
 						if mem[l].lit > uint32(par.Cutoff) && mem[l+1].lit > uint32(par.Cutoff) {
 							goto elimDone
 						}
@@ -1505,47 +1505,47 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 						}
 						elimTries++
 
-//line simplify.gw:985
+//line simplify.gw:1056
 						stbits = 0
 						beta0 = 0
 						stamp++
-//line simplify.gw:986
+//line simplify.gw:1057
 						ll = l ^ 1
 
-//line simplify.gw:1004
+//line simplify.gw:1075
 						for mems, p = mems+1, mem[l].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 							mems += 2
 							if mem[mem[p].cls].cls == 2 {
 								mems++
 								q = mem[p].right
-//line simplify.gw:1008
+//line simplify.gw:1079
 								if q < clsHeadTop {
 									mems++
 									q = mem[p].left
-//line simplify.gw:1010
+//line simplify.gw:1081
 								}
 								mems += 2
 								lmem[mem[q].lit] = stamp
-//line simplify.gw:1012
+//line simplify.gw:1083
 								mems++
 								stbits |= mem[mem[q].lit^1].sig
-//line simplify.gw:1013
+//line simplify.gw:1084
 							}
 						}
 
-//line simplify.gw:988
+//line simplify.gw:1059
 						if stbits != 0 {
 							mems++
 							stbits |= mem[ll].sig
-//line simplify.gw:990
+//line simplify.gw:1061
 							for mems, p = mems+1, mem[ll].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 								mems++
 								c = mem[p].cls
-//line simplify.gw:992
+//line simplify.gw:1063
 								mems++
 								if mem[c].sig&^stbits == 0 {
 
-//line simplify.gw:1017
+//line simplify.gw:1088
 									for mems, q = mems+1, mem[p].left; q != p; mems, q = mems+1, mem[q].left {
 										if q < clsHeadTop {
 											continue
@@ -1560,16 +1560,16 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										break
 									}
 
-//line simplify.gw:995
+//line simplify.gw:1066
 								}
 							}
 						}
 						if beta0 != 0 {
 							stamp++
 
-//line simplify.gw:1032
+//line simplify.gw:1103
 							if mem[p].cls != beta0 || mem[p].lit != ll {
-								panic("sat: 이럴 수는 없다 (partitioning)")
+								panic("sat: this can't happen (partitioning)")
 							}
 							for mems, q = mems+1, mem[p].left; q != p; mems, q = mems+1, mem[q].left {
 								if q < clsHeadTop {
@@ -1577,57 +1577,57 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 								}
 								mems += 2
 								lmem[mem[q].lit^1] = stamp
-//line simplify.gw:1040
+//line simplify.gw:1111
 							}
 
-//line simplify.gw:1001
+//line simplify.gw:1072
 						}
 
-//line simplify.gw:1071
+//line simplify.gw:1145
 						if beta0 == 0 {
 							l++
 
-//line simplify.gw:985
+//line simplify.gw:1056
 							stbits = 0
 							beta0 = 0
 							stamp++
-//line simplify.gw:986
+//line simplify.gw:1057
 							ll = l ^ 1
 
-//line simplify.gw:1004
+//line simplify.gw:1075
 							for mems, p = mems+1, mem[l].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 								mems += 2
 								if mem[mem[p].cls].cls == 2 {
 									mems++
 									q = mem[p].right
-//line simplify.gw:1008
+//line simplify.gw:1079
 									if q < clsHeadTop {
 										mems++
 										q = mem[p].left
-//line simplify.gw:1010
+//line simplify.gw:1081
 									}
 									mems += 2
 									lmem[mem[q].lit] = stamp
-//line simplify.gw:1012
+//line simplify.gw:1083
 									mems++
 									stbits |= mem[mem[q].lit^1].sig
-//line simplify.gw:1013
+//line simplify.gw:1084
 								}
 							}
 
-//line simplify.gw:988
+//line simplify.gw:1059
 							if stbits != 0 {
 								mems++
 								stbits |= mem[ll].sig
-//line simplify.gw:990
+//line simplify.gw:1061
 								for mems, p = mems+1, mem[ll].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 									mems++
 									c = mem[p].cls
-//line simplify.gw:992
+//line simplify.gw:1063
 									mems++
 									if mem[c].sig&^stbits == 0 {
 
-//line simplify.gw:1017
+//line simplify.gw:1088
 										for mems, q = mems+1, mem[p].left; q != p; mems, q = mems+1, mem[q].left {
 											if q < clsHeadTop {
 												continue
@@ -1642,16 +1642,16 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											break
 										}
 
-//line simplify.gw:995
+//line simplify.gw:1066
 									}
 								}
 							}
 							if beta0 != 0 {
 								stamp++
 
-//line simplify.gw:1032
+//line simplify.gw:1103
 								if mem[p].cls != beta0 || mem[p].lit != ll {
-									panic("sat: 이럴 수는 없다 (partitioning)")
+									panic("sat: this can't happen (partitioning)")
 								}
 								for mems, q = mems+1, mem[p].left; q != p; mems, q = mems+1, mem[q].left {
 									if q < clsHeadTop {
@@ -1659,26 +1659,26 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 									}
 									mems += 2
 									lmem[mem[q].lit^1] = stamp
-//line simplify.gw:1040
+//line simplify.gw:1111
 								}
 
-//line simplify.gw:1001
+//line simplify.gw:1072
 							}
 
-//line simplify.gw:1074
+//line simplify.gw:1148
 						}
 						if beta0 != 0 {
 							funcTotal++
 						}
 						lastNew = 0
 
-//line simplify.gw:1086
+//line simplify.gw:1161
 						for mems, alf = mems+1, mem[l].down; alf >= litHeadTop; mems, alf = mems+1, mem[alf].down {
 							mems++
 							c = mem[alf].cls
-//line simplify.gw:1088
+//line simplify.gw:1163
 
-//line simplify.gw:1107
+//line simplify.gw:1182
 							if beta0 == 0 {
 								alpha0 = true
 							} else {
@@ -1687,7 +1687,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 								if mem[c].cls == 2 {
 									mems++
 									q = mem[c].right
-//line simplify.gw:1114
+//line simplify.gw:1189
 									if q == alf {
 										q = mem[c].left
 									}
@@ -1698,37 +1698,37 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 								}
 							}
 
-//line simplify.gw:1089
+//line simplify.gw:1164
 							for mems, bet = mems+1, mem[ll].down; bet >= litHeadTop; mems, bet = mems+1, mem[bet].down {
 								mems++
 								cc = mem[bet].cls
-//line simplify.gw:1091
+//line simplify.gw:1166
 								if cc == beta0 && alpha0 || cc != beta0 && !alpha0 {
 									continue
 								}
 
-//line simplify.gw:900
+//line simplify.gw:964
 								p = 1
 								mems += 2
 								v = mem[c].left
 								u = mem[v].lit
-//line simplify.gw:902
+//line simplify.gw:966
 								mems += 2
 								vv = mem[cc].left
 								uu = mem[vv].lit
-//line simplify.gw:903
+//line simplify.gw:967
 								for u+uu != 0 {
 									if u == uu {
 
-//line simplify.gw:943
+//line simplify.gw:1008
 										q = p
 
-//line simplify.gw:953
+//line simplify.gw:1018
 										if avail != 0 {
 											p = avail
 											mems++
 											avail = mem[p].left
-//line simplify.gw:956
+//line simplify.gw:1021
 										} else {
 											if uint64(xcells) == memMax {
 												err = ErrMemory
@@ -1738,94 +1738,94 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											xcells++
 										}
 
-//line simplify.gw:945
+//line simplify.gw:1010
 										mems += 2
 										mem[q].left = p
 										mem[p].lit = u
 
-//line simplify.gw:906
+//line simplify.gw:970
 
-//line simplify.gw:924
+//line simplify.gw:988
 										mems++
 										v = mem[v].left
-//line simplify.gw:925
+//line simplify.gw:989
 										if v < clsHeadTop {
 											u = 0
 										} else {
 											mems++
 											u = mem[v].lit
-//line simplify.gw:929
+//line simplify.gw:993
 										}
 
-//line simplify.gw:907
+//line simplify.gw:971
 
-//line simplify.gw:932
+//line simplify.gw:996
 										mems++
 										vv = mem[vv].left
-//line simplify.gw:933
+//line simplify.gw:997
 										if vv < clsHeadTop {
 											uu = 0
 										} else {
 											mems++
 											uu = mem[vv].lit
-//line simplify.gw:937
+//line simplify.gw:1001
 										}
 
-//line simplify.gw:908
+//line simplify.gw:972
 									} else if u == uu^1 {
 										if u != l {
 
-//line simplify.gw:966
+//line simplify.gw:1031
 											if p != 1 {
 												mems += 2
 												mem[p].left = avail
 												avail = mem[1].left
-//line simplify.gw:968
+//line simplify.gw:1033
 											}
 											p = 0
 											break
 
-//line simplify.gw:911
+//line simplify.gw:975
 										}
 
-//line simplify.gw:924
+//line simplify.gw:988
 										mems++
 										v = mem[v].left
-//line simplify.gw:925
+//line simplify.gw:989
 										if v < clsHeadTop {
 											u = 0
 										} else {
 											mems++
 											u = mem[v].lit
-//line simplify.gw:929
+//line simplify.gw:993
 										}
 
-//line simplify.gw:913
+//line simplify.gw:977
 
-//line simplify.gw:932
+//line simplify.gw:996
 										mems++
 										vv = mem[vv].left
-//line simplify.gw:933
+//line simplify.gw:997
 										if vv < clsHeadTop {
 											uu = 0
 										} else {
 											mems++
 											uu = mem[vv].lit
-//line simplify.gw:937
+//line simplify.gw:1001
 										}
 
-//line simplify.gw:914
+//line simplify.gw:978
 									} else if u > uu {
 
-//line simplify.gw:943
+//line simplify.gw:1008
 										q = p
 
-//line simplify.gw:953
+//line simplify.gw:1018
 										if avail != 0 {
 											p = avail
 											mems++
 											avail = mem[p].left
-//line simplify.gw:956
+//line simplify.gw:1021
 										} else {
 											if uint64(xcells) == memMax {
 												err = ErrMemory
@@ -1835,37 +1835,37 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											xcells++
 										}
 
-//line simplify.gw:945
+//line simplify.gw:1010
 										mems += 2
 										mem[q].left = p
 										mem[p].lit = u
 
-//line simplify.gw:916
+//line simplify.gw:980
 
-//line simplify.gw:924
+//line simplify.gw:988
 										mems++
 										v = mem[v].left
-//line simplify.gw:925
+//line simplify.gw:989
 										if v < clsHeadTop {
 											u = 0
 										} else {
 											mems++
 											u = mem[v].lit
-//line simplify.gw:929
+//line simplify.gw:993
 										}
 
-//line simplify.gw:917
+//line simplify.gw:981
 									} else {
 
-//line simplify.gw:948
+//line simplify.gw:1013
 										q = p
 
-//line simplify.gw:953
+//line simplify.gw:1018
 										if avail != 0 {
 											p = avail
 											mems++
 											avail = mem[p].left
-//line simplify.gw:956
+//line simplify.gw:1021
 										} else {
 											if uint64(xcells) == memMax {
 												err = ErrMemory
@@ -1875,68 +1875,68 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											xcells++
 										}
 
-//line simplify.gw:950
+//line simplify.gw:1015
 										mems += 2
 										mem[q].left = p
 										mem[p].lit = uu
 
-//line simplify.gw:919
+//line simplify.gw:983
 
-//line simplify.gw:932
+//line simplify.gw:996
 										mems++
 										vv = mem[vv].left
-//line simplify.gw:933
+//line simplify.gw:997
 										if vv < clsHeadTop {
 											uu = 0
 										} else {
 											mems++
 											uu = mem[vv].lit
-//line simplify.gw:937
+//line simplify.gw:1001
 										}
 
-//line simplify.gw:920
+//line simplify.gw:984
 									}
 								}
 
-//line simplify.gw:1095
+//line simplify.gw:1170
 								if p != 0 {
 									mems++
 									mem[p].left = 0
-//line simplify.gw:1097
+//line simplify.gw:1172
 									mems += 2
 									mem[lastNew].down = mem[1].left
-//line simplify.gw:1098
+//line simplify.gw:1173
 									mems++
 									lastNew = mem[1].left
 									mem[lastNew].right = p
-//line simplify.gw:1099
+//line simplify.gw:1174
 									if clausesSaved--; clausesSaved < 0 {
 
-//line simplify.gw:1127
+//line simplify.gw:1202
 										for mems, p = mems+1, mem[0].down; ; mems, p = mems+1, mem[p].down {
 											mems += 2
 											mem[mem[p].right].left = avail
 											avail = p
-//line simplify.gw:1129
+//line simplify.gw:1204
 											if p == lastNew {
 												break
 											}
 										}
 										goto elimDone
 
-//line simplify.gw:1101
+//line simplify.gw:1176
 									}
 								}
 							}
 						}
 
-//line simplify.gw:1080
+//line simplify.gw:1154
 						mems++
 						mem[lastNew].down = 0
 
-//line simplify.gw:1147
+//line simplify.gw:1224
 
-//line simplify.gw:1207
+//line simplify.gw:1286
 						if beta0 != 0 {
 							pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 							flag := uint8(erpFirst)
@@ -1949,10 +1949,10 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 							}
 						} else {
 
-//line simplify.gw:1222
+//line simplify.gw:1301
 							mems++
 							k, v = mem[l].lit, l
-//line simplify.gw:1223
+//line simplify.gw:1302
 							mems++
 							if k > mem[ll].lit {
 								k, v = mem[ll].lit, ll
@@ -1964,84 +1964,84 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 									if q >= clsHeadTop {
 										mems++
 										pre.erp = append(pre.erp, erpCell{Lit(mem[q].lit), flag})
-//line simplify.gw:1233
+//line simplify.gw:1312
 										flag = 0
 									}
 								}
 							}
 
-//line simplify.gw:1219
+//line simplify.gw:1298
 						}
 
-//line simplify.gw:1190
+//line simplify.gw:1268
 						mems += 2
 						mem[lastNew].down = 0
 						lastNew = mem[0].down
-//line simplify.gw:1191
+//line simplify.gw:1269
 						v = x + x
 
-//line simplify.gw:1242
+//line simplify.gw:1321
 						for mems, p = mems+1, mem[v].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 							mems++
 							c = mem[p].cls
-//line simplify.gw:1244
+//line simplify.gw:1323
 							mems++
 							q, r = mem[c].right, mem[c].left
-//line simplify.gw:1245
+//line simplify.gw:1324
 							mems += 2
 							mem[q].left = r
 							mem[r].right = q
-//line simplify.gw:1246
+//line simplify.gw:1325
 							if lastNew != 0 {
 								mems++
 								pp = mem[lastNew].down
-//line simplify.gw:1248
+//line simplify.gw:1327
 
-//line simplify.gw:1260
+//line simplify.gw:1340
 								for q, r, sz, bits = lastNew, c, 0, 0; q != 0; mems, r, q = mems+1, q, mem[q].left {
 									mems++
 									u = mem[q].lit
-//line simplify.gw:1262
+//line simplify.gw:1342
 									mems += 2
 									mem[u].lit++
-//line simplify.gw:1263
+//line simplify.gw:1343
 									mems++
 									w = mem[u].up
-//line simplify.gw:1264
+//line simplify.gw:1344
 									mems += 2
 									mem[u].up = q
 									mem[w].down = q
-//line simplify.gw:1265
+//line simplify.gw:1345
 									mems++
 									mem[q].up = w
 									mem[q].down = u
-//line simplify.gw:1266
+//line simplify.gw:1346
 									mems++
 									bits |= mem[u].sig
-//line simplify.gw:1267
+//line simplify.gw:1347
 									mems++
 									mem[q].right = r
-//line simplify.gw:1268
+//line simplify.gw:1348
 									mems++
 									mem[q].cls = c
-//line simplify.gw:1269
+//line simplify.gw:1349
 									sz++
 								}
 								mems += 2
 								mem[c].cls = sz
 								mem[c].sig = bits
-//line simplify.gw:1272
+//line simplify.gw:1352
 								mems += 2
 								mem[c].left = lastNew
 								mem[c].right = r
 								mem[r].left = c
-//line simplify.gw:1273
+//line simplify.gw:1353
 								if sz == 1 {
 									mems++
 									w = mem[r].lit
-//line simplify.gw:1275
+//line simplify.gw:1355
 
-//line simplify.gw:481
+//line simplify.gw:526
 									kv = w >> 1
 									mems++
 									if w&1 != 0 {
@@ -2050,7 +2050,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											vmem[kv].status = forcedFalse
 											vmem[kv].link = toDo
 											toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 										} else if vmem[kv].status == forcedTrue {
 											goto unsat
 										}
@@ -2060,94 +2060,94 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											vmem[kv].status = forcedTrue
 											vmem[kv].link = toDo
 											toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 										} else if vmem[kv].status == forcedFalse {
 											goto unsat
 										}
 									}
 
-//line simplify.gw:1276
+//line simplify.gw:1356
 								}
 
-//line simplify.gw:1249
+//line simplify.gw:1328
 								mems++
 								cmem[c-litHeadTop].size = 1
-//line simplify.gw:1250
+//line simplify.gw:1329
 								mems++
 								lastNew = pp
-//line simplify.gw:1251
+//line simplify.gw:1330
 							} else {
 								mems++
 								mem[c].cls = 0
-//line simplify.gw:1253
+//line simplify.gw:1332
 							}
 						}
 
-//line simplify.gw:1193
+//line simplify.gw:1271
 						v++
 
-//line simplify.gw:1242
+//line simplify.gw:1321
 						for mems, p = mems+1, mem[v].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 							mems++
 							c = mem[p].cls
-//line simplify.gw:1244
+//line simplify.gw:1323
 							mems++
 							q, r = mem[c].right, mem[c].left
-//line simplify.gw:1245
+//line simplify.gw:1324
 							mems += 2
 							mem[q].left = r
 							mem[r].right = q
-//line simplify.gw:1246
+//line simplify.gw:1325
 							if lastNew != 0 {
 								mems++
 								pp = mem[lastNew].down
-//line simplify.gw:1248
+//line simplify.gw:1327
 
-//line simplify.gw:1260
+//line simplify.gw:1340
 								for q, r, sz, bits = lastNew, c, 0, 0; q != 0; mems, r, q = mems+1, q, mem[q].left {
 									mems++
 									u = mem[q].lit
-//line simplify.gw:1262
+//line simplify.gw:1342
 									mems += 2
 									mem[u].lit++
-//line simplify.gw:1263
+//line simplify.gw:1343
 									mems++
 									w = mem[u].up
-//line simplify.gw:1264
+//line simplify.gw:1344
 									mems += 2
 									mem[u].up = q
 									mem[w].down = q
-//line simplify.gw:1265
+//line simplify.gw:1345
 									mems++
 									mem[q].up = w
 									mem[q].down = u
-//line simplify.gw:1266
+//line simplify.gw:1346
 									mems++
 									bits |= mem[u].sig
-//line simplify.gw:1267
+//line simplify.gw:1347
 									mems++
 									mem[q].right = r
-//line simplify.gw:1268
+//line simplify.gw:1348
 									mems++
 									mem[q].cls = c
-//line simplify.gw:1269
+//line simplify.gw:1349
 									sz++
 								}
 								mems += 2
 								mem[c].cls = sz
 								mem[c].sig = bits
-//line simplify.gw:1272
+//line simplify.gw:1352
 								mems += 2
 								mem[c].left = lastNew
 								mem[c].right = r
 								mem[r].left = c
-//line simplify.gw:1273
+//line simplify.gw:1353
 								if sz == 1 {
 									mems++
 									w = mem[r].lit
-//line simplify.gw:1275
+//line simplify.gw:1355
 
-//line simplify.gw:481
+//line simplify.gw:526
 									kv = w >> 1
 									mems++
 									if w&1 != 0 {
@@ -2156,7 +2156,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											vmem[kv].status = forcedFalse
 											vmem[kv].link = toDo
 											toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 										} else if vmem[kv].status == forcedTrue {
 											goto unsat
 										}
@@ -2166,52 +2166,52 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											vmem[kv].status = forcedTrue
 											vmem[kv].link = toDo
 											toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 										} else if vmem[kv].status == forcedFalse {
 											goto unsat
 										}
 									}
 
-//line simplify.gw:1276
+//line simplify.gw:1356
 								}
 
-//line simplify.gw:1249
+//line simplify.gw:1328
 								mems++
 								cmem[c-litHeadTop].size = 1
-//line simplify.gw:1250
+//line simplify.gw:1329
 								mems++
 								lastNew = pp
-//line simplify.gw:1251
+//line simplify.gw:1330
 							} else {
 								mems++
 								mem[c].cls = 0
-//line simplify.gw:1253
+//line simplify.gw:1332
 							}
 						}
 
-//line simplify.gw:1282
+//line simplify.gw:1363
 						for mems, p = mems+1, mem[v].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 							for mems, q = mems+1, mem[p].right; q != p; mems, q = mems+1, mem[q].right {
 								mems++
 								r, w = mem[q].up, mem[q].down
-//line simplify.gw:1285
+//line simplify.gw:1366
 								mems += 2
 								mem[r].down = w
 								mem[w].up = r
-//line simplify.gw:1286
+//line simplify.gw:1367
 								mems++
 								w = mem[q].lit
-//line simplify.gw:1287
+//line simplify.gw:1368
 								mems++
 								vmem[w>>1].stable = 0
-//line simplify.gw:1288
+//line simplify.gw:1369
 								mems += 2
 								mem[w].lit--
 								mem[w].cls = round
-//line simplify.gw:1289
+//line simplify.gw:1370
 								if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 									kv = w >> 1
 									mems++
 									if vmem[kv].status == varNorm {
@@ -2223,49 +2223,49 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										}
 										vmem[kv].link = toDo
 										toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 									} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 										mems++
 										vmem[kv].status = elimQuiet
 										vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 									}
 
-//line simplify.gw:1291
+//line simplify.gw:1372
 								}
 							}
 							mems++
 							mem[mem[p].right].left = avail
 							avail = p
-//line simplify.gw:1294
+//line simplify.gw:1375
 						}
 
-//line simplify.gw:1196
+//line simplify.gw:1274
 						v--
 
-//line simplify.gw:1282
+//line simplify.gw:1363
 						for mems, p = mems+1, mem[v].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 							for mems, q = mems+1, mem[p].right; q != p; mems, q = mems+1, mem[q].right {
 								mems++
 								r, w = mem[q].up, mem[q].down
-//line simplify.gw:1285
+//line simplify.gw:1366
 								mems += 2
 								mem[r].down = w
 								mem[w].up = r
-//line simplify.gw:1286
+//line simplify.gw:1367
 								mems++
 								w = mem[q].lit
-//line simplify.gw:1287
+//line simplify.gw:1368
 								mems++
 								vmem[w>>1].stable = 0
-//line simplify.gw:1288
+//line simplify.gw:1369
 								mems += 2
 								mem[w].lit--
 								mem[w].cls = round
-//line simplify.gw:1289
+//line simplify.gw:1370
 								if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 									kv = w >> 1
 									mems++
 									if vmem[kv].status == varNorm {
@@ -2277,41 +2277,41 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										}
 										vmem[kv].link = toDo
 										toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 									} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 										mems++
 										vmem[kv].status = elimQuiet
 										vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 									}
 
-//line simplify.gw:1291
+//line simplify.gw:1372
 								}
 							}
 							mems++
 							mem[mem[p].right].left = avail
 							avail = p
-//line simplify.gw:1294
+//line simplify.gw:1375
 						}
 
-//line simplify.gw:1198
+//line simplify.gw:1276
 						mems++
 						vmem[x].status = elimRes
 						varsGone++
-//line simplify.gw:1199
+//line simplify.gw:1277
 						clausesGone += uint32(clausesSaved)
 
-//line simplify.gw:1148
+//line simplify.gw:1225
 
-//line simplify.gw:860
+//line simplify.gw:920
 						csave = c
 
-//line simplify.gw:541
+//line simplify.gw:591
 						for toDo != 0 {
 							k = toDo
 							mems++
 							toDo = vmem[k].link
-//line simplify.gw:544
+//line simplify.gw:594
 							if vmem[k].status != elimQuiet {
 								if vmem[k].status == forcedTrue {
 									l = k + k
@@ -2321,36 +2321,36 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 								pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 								mems++
 								vmem[k].stable = 1
-//line simplify.gw:552
+//line simplify.gw:602
 
-//line simplify.gw:620
+//line simplify.gw:672
 								for mems, ll = mems+1, mem[l].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 									mems++
 									cd = mem[ll].cls
-//line simplify.gw:622
+//line simplify.gw:674
 									for mems, p = mems+1, mem[cd].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 										if p != ll {
 											mems++
 											w = mem[p].lit
-//line simplify.gw:625
+//line simplify.gw:677
 
-//line simplify.gw:639
+//line simplify.gw:693
 											mems++
 											q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 											mems += 2
 											mem[q].down = r
 											mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 											mems++
 											vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 											mems += 2
 											mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 											if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 												kv = w >> 1
 												mems++
 												if vmem[kv].status == varNorm {
@@ -2362,54 +2362,54 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 													}
 													vmem[kv].link = toDo
 													toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 												} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 													mems++
 													vmem[kv].status = elimQuiet
 													vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 												}
 
-//line simplify.gw:645
+//line simplify.gw:699
 											}
 
-//line simplify.gw:626
+//line simplify.gw:678
 										}
 									}
 									mems++
 									mem[mem[cd].right].left = avail
 									avail = mem[cd].left
-//line simplify.gw:629
+//line simplify.gw:681
 									mems++
 									mem[cd].cls = 0
 									clausesGone++
-//line simplify.gw:630
+//line simplify.gw:682
 								}
 
-//line simplify.gw:553
+//line simplify.gw:603
 
-//line simplify.gw:583
+//line simplify.gw:634
 								for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 									mems++
 									cd = mem[ll].cls
-//line simplify.gw:585
+//line simplify.gw:636
 									mems++
 									p, q = mem[ll].left, mem[ll].right
-//line simplify.gw:586
+//line simplify.gw:637
 									mems += 2
 									mem[p].right = q
 									mem[q].left = p
-//line simplify.gw:587
+//line simplify.gw:638
 									mems++
 									mem[ll].left = avail
 									avail = ll
-//line simplify.gw:588
+//line simplify.gw:639
 									mems++
 									j = mem[cd].cls - 1
-//line simplify.gw:589
+//line simplify.gw:640
 									mems++
 									mem[cd].cls = j
-//line simplify.gw:590
+//line simplify.gw:641
 									if j == 1 {
 										mems++
 										if p == cd {
@@ -2418,7 +2418,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											w = mem[p].lit
 										}
 
-//line simplify.gw:481
+//line simplify.gw:526
 										kv = w >> 1
 										mems++
 										if w&1 != 0 {
@@ -2427,7 +2427,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 												vmem[kv].status = forcedFalse
 												vmem[kv].link = toDo
 												toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 											} else if vmem[kv].status == forcedTrue {
 												goto unsat
 											}
@@ -2437,45 +2437,45 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 												vmem[kv].status = forcedTrue
 												vmem[kv].link = toDo
 												toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 											} else if vmem[kv].status == forcedFalse {
 												goto unsat
 											}
 										}
 
-//line simplify.gw:598
+//line simplify.gw:649
 									}
 
-//line simplify.gw:604
+//line simplify.gw:655
 									bits2 = 0
 									for mems, t2 = mems+1, mem[cd].right; t2 >= clsHeadTop; mems, t2 = mems+1, mem[t2].right {
 										mems += 2
 										bits2 |= mem[mem[t2].lit].sig
-//line simplify.gw:607
+//line simplify.gw:658
 									}
 									mems++
 									mem[cd].sig = bits2
 
-//line simplify.gw:600
+//line simplify.gw:651
 
-//line simplify.gw:611
+//line simplify.gw:662
 									mems++
 									if cmem[cd-litHeadTop].link == 0 {
 										mems++
 										cmem[cd-litHeadTop].link = strengthened
 										strengthened = cd
-//line simplify.gw:614
+//line simplify.gw:665
 									}
 
-//line simplify.gw:601
+//line simplify.gw:652
 								}
 
-//line simplify.gw:554
+//line simplify.gw:604
 							}
 							varsGone++
 						}
 
-//line simplify.gw:563
+//line simplify.gw:613
 						if mems > par.Timeout {
 							err = ErrTimeout
 							goto finishUp
@@ -2488,42 +2488,42 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 							}
 						}
 
-//line simplify.gw:862
+//line simplify.gw:922
 						for strengthened != sentinel {
 							c = strengthened
 							mems++
 							strengthened = cmem[c-litHeadTop].link
-//line simplify.gw:865
+//line simplify.gw:925
 							mems++
 							if mem[c].cls != 0 {
 								mems++
 								cmem[c-litHeadTop].link = 0
-//line simplify.gw:868
+//line simplify.gw:928
 
-//line simplify.gw:680
+//line simplify.gw:735
 								mems += 3
 								p = mem[c].right
 								l = mem[p].lit
 								k = mem[l].lit
-//line simplify.gw:681
+//line simplify.gw:736
 								for mems, p = mems+1, mem[p].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 									mems++
 									ll = mem[p].lit
-//line simplify.gw:683
+//line simplify.gw:738
 									mems++
 									if mem[ll].lit < k {
 										k, l = mem[ll].lit, ll
 									}
 								}
 
-//line simplify.gw:656
+//line simplify.gw:711
 								mems += 3
 								sz, bits, v = mem[c].cls, mem[c].sig, mem[c].left
-//line simplify.gw:657
+//line simplify.gw:712
 								for mems, pp = mems+1, mem[l].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp].down {
 									mems++
 									cc = mem[pp].cls
-//line simplify.gw:659
+//line simplify.gw:714
 									if cc == c {
 										continue
 									}
@@ -2537,78 +2537,78 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										continue
 									}
 
-//line simplify.gw:693
+//line simplify.gw:749
 									mems++
 									q, qq = v, mem[cc].left
-//line simplify.gw:694
+//line simplify.gw:750
 									for {
 										mems += 2
 										l, ll = mem[q].lit, mem[qq].lit
-//line simplify.gw:696
+//line simplify.gw:752
 
-//line simplify.gw:713
+//line simplify.gw:769
 										for l < ll {
 											mems++
 											qq = mem[qq].left
-//line simplify.gw:715
+//line simplify.gw:771
 											if qq < clsHeadTop {
 												ll = 0
 											} else {
 												mems++
 												ll = mem[qq].lit
-//line simplify.gw:719
+//line simplify.gw:775
 											}
 										}
 
-//line simplify.gw:697
+//line simplify.gw:753
 										if l > ll {
 											break
 										}
 										mems++
 										q = mem[q].left
-//line simplify.gw:701
+//line simplify.gw:757
 										if q < clsHeadTop {
 											l = 0
 											break
 										}
 										mems++
 										qq = mem[qq].left
-//line simplify.gw:706
+//line simplify.gw:762
 										if qq < clsHeadTop {
 											ll = 0
 											break
 										}
 									}
 
-//line simplify.gw:672
+//line simplify.gw:727
 									if l > ll {
 										subFalse++
 									} else {
 
-//line simplify.gw:723
+//line simplify.gw:779
 										subTotal++
 										for mems, p = mems+1, mem[cc].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 											mems++
 											w = mem[p].lit
-//line simplify.gw:726
+//line simplify.gw:782
 
-//line simplify.gw:639
+//line simplify.gw:693
 											mems++
 											q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 											mems += 2
 											mem[q].down = r
 											mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 											mems++
 											vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 											mems += 2
 											mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 											if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 												kv = w >> 1
 												mems++
 												if vmem[kv].status == varNorm {
@@ -2620,39 +2620,39 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 													}
 													vmem[kv].link = toDo
 													toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 												} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 													mems++
 													vmem[kv].status = elimQuiet
 													vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 												}
 
-//line simplify.gw:645
+//line simplify.gw:699
 											}
 
-//line simplify.gw:727
+//line simplify.gw:783
 										}
 										mems++
 										mem[mem[cc].right].left = avail
 										avail = mem[cc].left
-//line simplify.gw:729
+//line simplify.gw:785
 										mems++
 										mem[cc].cls = 0
 										clausesGone++
 
-//line simplify.gw:676
+//line simplify.gw:731
 									}
 								}
 
-//line simplify.gw:869
+//line simplify.gw:929
 
-//line simplify.gw:541
+//line simplify.gw:591
 								for toDo != 0 {
 									k = toDo
 									mems++
 									toDo = vmem[k].link
-//line simplify.gw:544
+//line simplify.gw:594
 									if vmem[k].status != elimQuiet {
 										if vmem[k].status == forcedTrue {
 											l = k + k
@@ -2662,36 +2662,36 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 										mems++
 										vmem[k].stable = 1
-//line simplify.gw:552
+//line simplify.gw:602
 
-//line simplify.gw:620
+//line simplify.gw:672
 										for mems, ll = mems+1, mem[l].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 											mems++
 											cd = mem[ll].cls
-//line simplify.gw:622
+//line simplify.gw:674
 											for mems, p = mems+1, mem[cd].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 												if p != ll {
 													mems++
 													w = mem[p].lit
-//line simplify.gw:625
+//line simplify.gw:677
 
-//line simplify.gw:639
+//line simplify.gw:693
 													mems++
 													q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 													mems += 2
 													mem[q].down = r
 													mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 													mems++
 													vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 													mems += 2
 													mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 													if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 														kv = w >> 1
 														mems++
 														if vmem[kv].status == varNorm {
@@ -2703,54 +2703,54 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															}
 															vmem[kv].link = toDo
 															toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 														} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 															mems++
 															vmem[kv].status = elimQuiet
 															vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 														}
 
-//line simplify.gw:645
+//line simplify.gw:699
 													}
 
-//line simplify.gw:626
+//line simplify.gw:678
 												}
 											}
 											mems++
 											mem[mem[cd].right].left = avail
 											avail = mem[cd].left
-//line simplify.gw:629
+//line simplify.gw:681
 											mems++
 											mem[cd].cls = 0
 											clausesGone++
-//line simplify.gw:630
+//line simplify.gw:682
 										}
 
-//line simplify.gw:553
+//line simplify.gw:603
 
-//line simplify.gw:583
+//line simplify.gw:634
 										for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 											mems++
 											cd = mem[ll].cls
-//line simplify.gw:585
+//line simplify.gw:636
 											mems++
 											p, q = mem[ll].left, mem[ll].right
-//line simplify.gw:586
+//line simplify.gw:637
 											mems += 2
 											mem[p].right = q
 											mem[q].left = p
-//line simplify.gw:587
+//line simplify.gw:638
 											mems++
 											mem[ll].left = avail
 											avail = ll
-//line simplify.gw:588
+//line simplify.gw:639
 											mems++
 											j = mem[cd].cls - 1
-//line simplify.gw:589
+//line simplify.gw:640
 											mems++
 											mem[cd].cls = j
-//line simplify.gw:590
+//line simplify.gw:641
 											if j == 1 {
 												mems++
 												if p == cd {
@@ -2759,7 +2759,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 													w = mem[p].lit
 												}
 
-//line simplify.gw:481
+//line simplify.gw:526
 												kv = w >> 1
 												mems++
 												if w&1 != 0 {
@@ -2768,7 +2768,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 														vmem[kv].status = forcedFalse
 														vmem[kv].link = toDo
 														toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 													} else if vmem[kv].status == forcedTrue {
 														goto unsat
 													}
@@ -2778,45 +2778,45 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 														vmem[kv].status = forcedTrue
 														vmem[kv].link = toDo
 														toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 													} else if vmem[kv].status == forcedFalse {
 														goto unsat
 													}
 												}
 
-//line simplify.gw:598
+//line simplify.gw:649
 											}
 
-//line simplify.gw:604
+//line simplify.gw:655
 											bits2 = 0
 											for mems, t2 = mems+1, mem[cd].right; t2 >= clsHeadTop; mems, t2 = mems+1, mem[t2].right {
 												mems += 2
 												bits2 |= mem[mem[t2].lit].sig
-//line simplify.gw:607
+//line simplify.gw:658
 											}
 											mems++
 											mem[cd].sig = bits2
 
-//line simplify.gw:600
+//line simplify.gw:651
 
-//line simplify.gw:611
+//line simplify.gw:662
 											mems++
 											if cmem[cd-litHeadTop].link == 0 {
 												mems++
 												cmem[cd-litHeadTop].link = strengthened
 												strengthened = cd
-//line simplify.gw:614
+//line simplify.gw:665
 											}
 
-//line simplify.gw:601
+//line simplify.gw:652
 										}
 
-//line simplify.gw:554
+//line simplify.gw:604
 									}
 									varsGone++
 								}
 
-//line simplify.gw:563
+//line simplify.gw:613
 								if mems > par.Timeout {
 									err = ErrTimeout
 									goto finishUp
@@ -2829,24 +2829,24 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 									}
 								}
 
-//line simplify.gw:870
+//line simplify.gw:930
 
-//line simplify.gw:876
+//line simplify.gw:936
 								mems++
 								if mem[c].cls != 0 {
 									specialcase = 0
 
-//line simplify.gw:747
+//line simplify.gw:805
 									mems += 3
 									sz, bits, v = mem[c].cls, mem[c].sig, mem[c].left
-//line simplify.gw:748
+//line simplify.gw:806
 									for mems, vv = mems+1, v; vv >= clsHeadTop; mems, vv = mems+1, mem[vv].left {
 										mems++
 										u = mem[vv].lit
-//line simplify.gw:750
+//line simplify.gw:808
 										if specialcase != 0 {
 
-//line simplify.gw:1402
+//line simplify.gw:1491
 											mems++
 											if mem[u^1].cls != round {
 												continue
@@ -2860,16 +2860,16 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 												continue
 											}
 
-//line simplify.gw:752
+//line simplify.gw:810
 										}
 										mems++
 										ubits = bits &^ mem[u].sig
-//line simplify.gw:754
+//line simplify.gw:812
 										for mems, pp = mems+1, mem[u^1].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp].down {
 											strTries++
 											mems++
 											cc = mem[pp].cls
-//line simplify.gw:757
+//line simplify.gw:815
 											mems++
 											if ubits&^mem[cc].sig != 0 {
 												continue
@@ -2879,80 +2879,80 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 												continue
 											}
 
-//line simplify.gw:775
+//line simplify.gw:833
 											mems++
 											q, qq = v, mem[cc].left
-//line simplify.gw:776
+//line simplify.gw:834
 											for {
 												mems += 2
 												l, ll = mem[q].lit, mem[qq].lit
-//line simplify.gw:778
+//line simplify.gw:836
 												if l == u {
 													l ^= 1
 												}
 
-//line simplify.gw:713
+//line simplify.gw:769
 												for l < ll {
 													mems++
 													qq = mem[qq].left
-//line simplify.gw:715
+//line simplify.gw:771
 													if qq < clsHeadTop {
 														ll = 0
 													} else {
 														mems++
 														ll = mem[qq].lit
-//line simplify.gw:719
+//line simplify.gw:775
 													}
 												}
 
-//line simplify.gw:782
+//line simplify.gw:840
 												if l > ll {
 													break
 												}
 												mems++
 												q = mem[q].left
-//line simplify.gw:786
+//line simplify.gw:844
 												if q < clsHeadTop {
 													l = 0
 													break
 												}
 												mems++
 												qq = mem[qq].left
-//line simplify.gw:791
+//line simplify.gw:849
 												if qq < clsHeadTop {
 													ll = 0
 													break
 												}
 											}
 
-//line simplify.gw:766
+//line simplify.gw:824
 											if l > ll {
 												strFalse++
 											} else {
 
-//line simplify.gw:801
+//line simplify.gw:860
 												ccbits = 0
 												strTotal++
 												for mems, p = mems+1, mem[cc].right; ; mems, p = mems+1, mem[p].right {
 													mems++
 													w = mem[p].lit
-//line simplify.gw:805
+//line simplify.gw:864
 													mems++
 													vmem[w>>1].stable = 0
-//line simplify.gw:806
+//line simplify.gw:865
 													if w == u^1 {
 														break
 													}
 													mems++
 													ccbits |= mem[w].sig
-//line simplify.gw:810
+//line simplify.gw:869
 												}
 												mems += 2
 												mem[w].lit--
-//line simplify.gw:812
+//line simplify.gw:871
 												if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 													kv = w >> 1
 													mems++
 													if vmem[kv].status == varNorm {
@@ -2964,64 +2964,64 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 														}
 														vmem[kv].link = toDo
 														toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 													} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 														mems++
 														vmem[kv].status = elimQuiet
 														vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 													}
 
-//line simplify.gw:814
+//line simplify.gw:873
 												}
 
-//line simplify.gw:831
+//line simplify.gw:890
 												mems++
 												q, w = mem[p].up, mem[p].down
-//line simplify.gw:832
+//line simplify.gw:891
 												mems += 2
 												mem[q].down = w
 												mem[w].up = q
-//line simplify.gw:833
+//line simplify.gw:892
 												mems++
 												q, w = mem[p].right, mem[p].left
-//line simplify.gw:834
+//line simplify.gw:893
 												mems += 2
 												mem[q].left = w
 												mem[w].right = q
-//line simplify.gw:835
+//line simplify.gw:894
 												mems++
 												mem[p].left = avail
 												avail = p
 
-//line simplify.gw:816
+//line simplify.gw:875
 												for p = q; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 													mems++
 													q = mem[p].lit
-//line simplify.gw:818
+//line simplify.gw:877
 													mems++
 													vmem[q>>1].stable = 0
-//line simplify.gw:819
+//line simplify.gw:878
 													mems++
 													ccbits |= mem[q].sig
-//line simplify.gw:820
+//line simplify.gw:879
 												}
 												mems++
 												mem[cc].sig = ccbits
 
-//line simplify.gw:841
+//line simplify.gw:901
 												mems += 2
 												mem[cc].cls--
-//line simplify.gw:842
+//line simplify.gw:902
 												if mem[cc].cls <= 1 {
 													if mem[cc].cls == 0 {
-														panic("sat: 이럴 수는 없다 (strengthening)")
+														panic("sat: this can't happen (strengthening)")
 													}
 													mems += 2
 													w = mem[mem[cc].right].lit
-//line simplify.gw:847
+//line simplify.gw:907
 
-//line simplify.gw:481
+//line simplify.gw:526
 													kv = w >> 1
 													mems++
 													if w&1 != 0 {
@@ -3030,7 +3030,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															vmem[kv].status = forcedFalse
 															vmem[kv].link = toDo
 															toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 														} else if vmem[kv].status == forcedTrue {
 															goto unsat
 														}
@@ -3040,37 +3040,37 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															vmem[kv].status = forcedTrue
 															vmem[kv].link = toDo
 															toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 														} else if vmem[kv].status == forcedFalse {
 															goto unsat
 														}
 													}
 
-//line simplify.gw:848
+//line simplify.gw:908
 												}
 
-//line simplify.gw:823
+//line simplify.gw:882
 												mems++
 												if cmem[cc-litHeadTop].link == 0 {
 													mems++
 													cmem[cc-litHeadTop].link = strengthened
 													strengthened = cc
-//line simplify.gw:826
+//line simplify.gw:885
 												}
 
-//line simplify.gw:770
+//line simplify.gw:828
 											}
 										}
 									}
 
-//line simplify.gw:880
+//line simplify.gw:940
 
-//line simplify.gw:541
+//line simplify.gw:591
 									for toDo != 0 {
 										k = toDo
 										mems++
 										toDo = vmem[k].link
-//line simplify.gw:544
+//line simplify.gw:594
 										if vmem[k].status != elimQuiet {
 											if vmem[k].status == forcedTrue {
 												l = k + k
@@ -3080,36 +3080,36 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 											mems++
 											vmem[k].stable = 1
-//line simplify.gw:552
+//line simplify.gw:602
 
-//line simplify.gw:620
+//line simplify.gw:672
 											for mems, ll = mems+1, mem[l].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 												mems++
 												cd = mem[ll].cls
-//line simplify.gw:622
+//line simplify.gw:674
 												for mems, p = mems+1, mem[cd].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 													if p != ll {
 														mems++
 														w = mem[p].lit
-//line simplify.gw:625
+//line simplify.gw:677
 
-//line simplify.gw:639
+//line simplify.gw:693
 														mems++
 														q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 														mems += 2
 														mem[q].down = r
 														mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 														mems++
 														vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 														mems += 2
 														mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 														if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 															kv = w >> 1
 															mems++
 															if vmem[kv].status == varNorm {
@@ -3121,54 +3121,54 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 																}
 																vmem[kv].link = toDo
 																toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 															} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 																mems++
 																vmem[kv].status = elimQuiet
 																vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 															}
 
-//line simplify.gw:645
+//line simplify.gw:699
 														}
 
-//line simplify.gw:626
+//line simplify.gw:678
 													}
 												}
 												mems++
 												mem[mem[cd].right].left = avail
 												avail = mem[cd].left
-//line simplify.gw:629
+//line simplify.gw:681
 												mems++
 												mem[cd].cls = 0
 												clausesGone++
-//line simplify.gw:630
+//line simplify.gw:682
 											}
 
-//line simplify.gw:553
+//line simplify.gw:603
 
-//line simplify.gw:583
+//line simplify.gw:634
 											for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 												mems++
 												cd = mem[ll].cls
-//line simplify.gw:585
+//line simplify.gw:636
 												mems++
 												p, q = mem[ll].left, mem[ll].right
-//line simplify.gw:586
+//line simplify.gw:637
 												mems += 2
 												mem[p].right = q
 												mem[q].left = p
-//line simplify.gw:587
+//line simplify.gw:638
 												mems++
 												mem[ll].left = avail
 												avail = ll
-//line simplify.gw:588
+//line simplify.gw:639
 												mems++
 												j = mem[cd].cls - 1
-//line simplify.gw:589
+//line simplify.gw:640
 												mems++
 												mem[cd].cls = j
-//line simplify.gw:590
+//line simplify.gw:641
 												if j == 1 {
 													mems++
 													if p == cd {
@@ -3177,7 +3177,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 														w = mem[p].lit
 													}
 
-//line simplify.gw:481
+//line simplify.gw:526
 													kv = w >> 1
 													mems++
 													if w&1 != 0 {
@@ -3186,7 +3186,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															vmem[kv].status = forcedFalse
 															vmem[kv].link = toDo
 															toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 														} else if vmem[kv].status == forcedTrue {
 															goto unsat
 														}
@@ -3196,45 +3196,45 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															vmem[kv].status = forcedTrue
 															vmem[kv].link = toDo
 															toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 														} else if vmem[kv].status == forcedFalse {
 															goto unsat
 														}
 													}
 
-//line simplify.gw:598
+//line simplify.gw:649
 												}
 
-//line simplify.gw:604
+//line simplify.gw:655
 												bits2 = 0
 												for mems, t2 = mems+1, mem[cd].right; t2 >= clsHeadTop; mems, t2 = mems+1, mem[t2].right {
 													mems += 2
 													bits2 |= mem[mem[t2].lit].sig
-//line simplify.gw:607
+//line simplify.gw:658
 												}
 												mems++
 												mem[cd].sig = bits2
 
-//line simplify.gw:600
+//line simplify.gw:651
 
-//line simplify.gw:611
+//line simplify.gw:662
 												mems++
 												if cmem[cd-litHeadTop].link == 0 {
 													mems++
 													cmem[cd-litHeadTop].link = strengthened
 													strengthened = cd
-//line simplify.gw:614
+//line simplify.gw:665
 												}
 
-//line simplify.gw:601
+//line simplify.gw:652
 											}
 
-//line simplify.gw:554
+//line simplify.gw:604
 										}
 										varsGone++
 									}
 
-//line simplify.gw:563
+//line simplify.gw:613
 									if mems > par.Timeout {
 										err = ErrTimeout
 										goto finishUp
@@ -3247,36 +3247,36 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										}
 									}
 
-//line simplify.gw:881
+//line simplify.gw:941
 									mems++
 									mem[c].lit = round
-//line simplify.gw:882
+//line simplify.gw:942
 									mems++
 									cmem[c-litHeadTop].size = 0
-//line simplify.gw:883
+//line simplify.gw:943
 								}
 
-//line simplify.gw:871
+//line simplify.gw:931
 							}
 						}
 						c = csave
 
-//line simplify.gw:1149
+//line simplify.gw:1226
 					elimDone:
 						mems++
 						vmem[x].stable = 1
-//line simplify.gw:1151
+//line simplify.gw:1228
 					}
 				}
 			}
 		}
 
-//line simplify.gw:1308
+//line simplify.gw:1391
 		if progress == varsGone || varsGone == vars {
 			break
 		}
 
-//line simplify.gw:1332
+//line simplify.gw:1418
 		for l = 2; l < litHeadTop; l++ {
 			if l&1 == 0 {
 				mems++
@@ -3288,25 +3288,25 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 			mems++
 			if mem[l].cls == round {
 
-//line simplify.gw:1356
+//line simplify.gw:1442
 				for mems, p = mems+1, mem[l].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 					mems++
 					c = mem[p].cls
-//line simplify.gw:1358
+//line simplify.gw:1444
 					mems += 2
 					cmem[c-litHeadTop].size += 4
-//line simplify.gw:1359
+//line simplify.gw:1445
 				}
 				for mems, p = mems+1, mem[l^1].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 					mems++
 					c = mem[p].cls
-//line simplify.gw:1362
+//line simplify.gw:1448
 					mems += 2
 					cmem[c-litHeadTop].size |= 2
-//line simplify.gw:1363
+//line simplify.gw:1449
 				}
 
-//line simplify.gw:1343
+//line simplify.gw:1429
 			}
 		}
 		for c = litHeadTop; c < clsHeadTop; c++ {
@@ -3314,34 +3314,34 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 			if mem[c].cls != 0 {
 				if mem[c].lit < round {
 
-//line simplify.gw:1368
+//line simplify.gw:1455
 					mems++
 					if mem[c].cls == cmem[c-litHeadTop].size>>2 {
 
-//line simplify.gw:680
+//line simplify.gw:735
 						mems += 3
 						p = mem[c].right
 						l = mem[p].lit
 						k = mem[l].lit
-//line simplify.gw:681
+//line simplify.gw:736
 						for mems, p = mems+1, mem[p].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 							mems++
 							ll = mem[p].lit
-//line simplify.gw:683
+//line simplify.gw:738
 							mems++
 							if mem[ll].lit < k {
 								k, l = mem[ll].lit, ll
 							}
 						}
 
-//line simplify.gw:656
+//line simplify.gw:711
 						mems += 3
 						sz, bits, v = mem[c].cls, mem[c].sig, mem[c].left
-//line simplify.gw:657
+//line simplify.gw:712
 						for mems, pp = mems+1, mem[l].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp].down {
 							mems++
 							cc = mem[pp].cls
-//line simplify.gw:659
+//line simplify.gw:714
 							if cc == c {
 								continue
 							}
@@ -3355,78 +3355,78 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 								continue
 							}
 
-//line simplify.gw:693
+//line simplify.gw:749
 							mems++
 							q, qq = v, mem[cc].left
-//line simplify.gw:694
+//line simplify.gw:750
 							for {
 								mems += 2
 								l, ll = mem[q].lit, mem[qq].lit
-//line simplify.gw:696
+//line simplify.gw:752
 
-//line simplify.gw:713
+//line simplify.gw:769
 								for l < ll {
 									mems++
 									qq = mem[qq].left
-//line simplify.gw:715
+//line simplify.gw:771
 									if qq < clsHeadTop {
 										ll = 0
 									} else {
 										mems++
 										ll = mem[qq].lit
-//line simplify.gw:719
+//line simplify.gw:775
 									}
 								}
 
-//line simplify.gw:697
+//line simplify.gw:753
 								if l > ll {
 									break
 								}
 								mems++
 								q = mem[q].left
-//line simplify.gw:701
+//line simplify.gw:757
 								if q < clsHeadTop {
 									l = 0
 									break
 								}
 								mems++
 								qq = mem[qq].left
-//line simplify.gw:706
+//line simplify.gw:762
 								if qq < clsHeadTop {
 									ll = 0
 									break
 								}
 							}
 
-//line simplify.gw:672
+//line simplify.gw:727
 							if l > ll {
 								subFalse++
 							} else {
 
-//line simplify.gw:723
+//line simplify.gw:779
 								subTotal++
 								for mems, p = mems+1, mem[cc].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 									mems++
 									w = mem[p].lit
-//line simplify.gw:726
+//line simplify.gw:782
 
-//line simplify.gw:639
+//line simplify.gw:693
 									mems++
 									q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 									mems += 2
 									mem[q].down = r
 									mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 									mems++
 									vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 									mems += 2
 									mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 									if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 										kv = w >> 1
 										mems++
 										if vmem[kv].status == varNorm {
@@ -3438,42 +3438,42 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											}
 											vmem[kv].link = toDo
 											toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 										} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 											mems++
 											vmem[kv].status = elimQuiet
 											vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 										}
 
-//line simplify.gw:645
+//line simplify.gw:699
 									}
 
-//line simplify.gw:727
+//line simplify.gw:783
 								}
 								mems++
 								mem[mem[cc].right].left = avail
 								avail = mem[cc].left
-//line simplify.gw:729
+//line simplify.gw:785
 								mems++
 								mem[cc].cls = 0
 								clausesGone++
 
-//line simplify.gw:676
+//line simplify.gw:731
 							}
 						}
 
-//line simplify.gw:1371
+//line simplify.gw:1458
 
-//line simplify.gw:860
+//line simplify.gw:920
 						csave = c
 
-//line simplify.gw:541
+//line simplify.gw:591
 						for toDo != 0 {
 							k = toDo
 							mems++
 							toDo = vmem[k].link
-//line simplify.gw:544
+//line simplify.gw:594
 							if vmem[k].status != elimQuiet {
 								if vmem[k].status == forcedTrue {
 									l = k + k
@@ -3483,36 +3483,36 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 								pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 								mems++
 								vmem[k].stable = 1
-//line simplify.gw:552
+//line simplify.gw:602
 
-//line simplify.gw:620
+//line simplify.gw:672
 								for mems, ll = mems+1, mem[l].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 									mems++
 									cd = mem[ll].cls
-//line simplify.gw:622
+//line simplify.gw:674
 									for mems, p = mems+1, mem[cd].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 										if p != ll {
 											mems++
 											w = mem[p].lit
-//line simplify.gw:625
+//line simplify.gw:677
 
-//line simplify.gw:639
+//line simplify.gw:693
 											mems++
 											q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 											mems += 2
 											mem[q].down = r
 											mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 											mems++
 											vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 											mems += 2
 											mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 											if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 												kv = w >> 1
 												mems++
 												if vmem[kv].status == varNorm {
@@ -3524,54 +3524,54 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 													}
 													vmem[kv].link = toDo
 													toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 												} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 													mems++
 													vmem[kv].status = elimQuiet
 													vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 												}
 
-//line simplify.gw:645
+//line simplify.gw:699
 											}
 
-//line simplify.gw:626
+//line simplify.gw:678
 										}
 									}
 									mems++
 									mem[mem[cd].right].left = avail
 									avail = mem[cd].left
-//line simplify.gw:629
+//line simplify.gw:681
 									mems++
 									mem[cd].cls = 0
 									clausesGone++
-//line simplify.gw:630
+//line simplify.gw:682
 								}
 
-//line simplify.gw:553
+//line simplify.gw:603
 
-//line simplify.gw:583
+//line simplify.gw:634
 								for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 									mems++
 									cd = mem[ll].cls
-//line simplify.gw:585
+//line simplify.gw:636
 									mems++
 									p, q = mem[ll].left, mem[ll].right
-//line simplify.gw:586
+//line simplify.gw:637
 									mems += 2
 									mem[p].right = q
 									mem[q].left = p
-//line simplify.gw:587
+//line simplify.gw:638
 									mems++
 									mem[ll].left = avail
 									avail = ll
-//line simplify.gw:588
+//line simplify.gw:639
 									mems++
 									j = mem[cd].cls - 1
-//line simplify.gw:589
+//line simplify.gw:640
 									mems++
 									mem[cd].cls = j
-//line simplify.gw:590
+//line simplify.gw:641
 									if j == 1 {
 										mems++
 										if p == cd {
@@ -3580,7 +3580,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											w = mem[p].lit
 										}
 
-//line simplify.gw:481
+//line simplify.gw:526
 										kv = w >> 1
 										mems++
 										if w&1 != 0 {
@@ -3589,7 +3589,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 												vmem[kv].status = forcedFalse
 												vmem[kv].link = toDo
 												toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 											} else if vmem[kv].status == forcedTrue {
 												goto unsat
 											}
@@ -3599,45 +3599,45 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 												vmem[kv].status = forcedTrue
 												vmem[kv].link = toDo
 												toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 											} else if vmem[kv].status == forcedFalse {
 												goto unsat
 											}
 										}
 
-//line simplify.gw:598
+//line simplify.gw:649
 									}
 
-//line simplify.gw:604
+//line simplify.gw:655
 									bits2 = 0
 									for mems, t2 = mems+1, mem[cd].right; t2 >= clsHeadTop; mems, t2 = mems+1, mem[t2].right {
 										mems += 2
 										bits2 |= mem[mem[t2].lit].sig
-//line simplify.gw:607
+//line simplify.gw:658
 									}
 									mems++
 									mem[cd].sig = bits2
 
-//line simplify.gw:600
+//line simplify.gw:651
 
-//line simplify.gw:611
+//line simplify.gw:662
 									mems++
 									if cmem[cd-litHeadTop].link == 0 {
 										mems++
 										cmem[cd-litHeadTop].link = strengthened
 										strengthened = cd
-//line simplify.gw:614
+//line simplify.gw:665
 									}
 
-//line simplify.gw:601
+//line simplify.gw:652
 								}
 
-//line simplify.gw:554
+//line simplify.gw:604
 							}
 							varsGone++
 						}
 
-//line simplify.gw:563
+//line simplify.gw:613
 						if mems > par.Timeout {
 							err = ErrTimeout
 							goto finishUp
@@ -3650,42 +3650,42 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 							}
 						}
 
-//line simplify.gw:862
+//line simplify.gw:922
 						for strengthened != sentinel {
 							c = strengthened
 							mems++
 							strengthened = cmem[c-litHeadTop].link
-//line simplify.gw:865
+//line simplify.gw:925
 							mems++
 							if mem[c].cls != 0 {
 								mems++
 								cmem[c-litHeadTop].link = 0
-//line simplify.gw:868
+//line simplify.gw:928
 
-//line simplify.gw:680
+//line simplify.gw:735
 								mems += 3
 								p = mem[c].right
 								l = mem[p].lit
 								k = mem[l].lit
-//line simplify.gw:681
+//line simplify.gw:736
 								for mems, p = mems+1, mem[p].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 									mems++
 									ll = mem[p].lit
-//line simplify.gw:683
+//line simplify.gw:738
 									mems++
 									if mem[ll].lit < k {
 										k, l = mem[ll].lit, ll
 									}
 								}
 
-//line simplify.gw:656
+//line simplify.gw:711
 								mems += 3
 								sz, bits, v = mem[c].cls, mem[c].sig, mem[c].left
-//line simplify.gw:657
+//line simplify.gw:712
 								for mems, pp = mems+1, mem[l].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp].down {
 									mems++
 									cc = mem[pp].cls
-//line simplify.gw:659
+//line simplify.gw:714
 									if cc == c {
 										continue
 									}
@@ -3699,78 +3699,78 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										continue
 									}
 
-//line simplify.gw:693
+//line simplify.gw:749
 									mems++
 									q, qq = v, mem[cc].left
-//line simplify.gw:694
+//line simplify.gw:750
 									for {
 										mems += 2
 										l, ll = mem[q].lit, mem[qq].lit
-//line simplify.gw:696
+//line simplify.gw:752
 
-//line simplify.gw:713
+//line simplify.gw:769
 										for l < ll {
 											mems++
 											qq = mem[qq].left
-//line simplify.gw:715
+//line simplify.gw:771
 											if qq < clsHeadTop {
 												ll = 0
 											} else {
 												mems++
 												ll = mem[qq].lit
-//line simplify.gw:719
+//line simplify.gw:775
 											}
 										}
 
-//line simplify.gw:697
+//line simplify.gw:753
 										if l > ll {
 											break
 										}
 										mems++
 										q = mem[q].left
-//line simplify.gw:701
+//line simplify.gw:757
 										if q < clsHeadTop {
 											l = 0
 											break
 										}
 										mems++
 										qq = mem[qq].left
-//line simplify.gw:706
+//line simplify.gw:762
 										if qq < clsHeadTop {
 											ll = 0
 											break
 										}
 									}
 
-//line simplify.gw:672
+//line simplify.gw:727
 									if l > ll {
 										subFalse++
 									} else {
 
-//line simplify.gw:723
+//line simplify.gw:779
 										subTotal++
 										for mems, p = mems+1, mem[cc].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 											mems++
 											w = mem[p].lit
-//line simplify.gw:726
+//line simplify.gw:782
 
-//line simplify.gw:639
+//line simplify.gw:693
 											mems++
 											q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 											mems += 2
 											mem[q].down = r
 											mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 											mems++
 											vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 											mems += 2
 											mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 											if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 												kv = w >> 1
 												mems++
 												if vmem[kv].status == varNorm {
@@ -3782,39 +3782,39 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 													}
 													vmem[kv].link = toDo
 													toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 												} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 													mems++
 													vmem[kv].status = elimQuiet
 													vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 												}
 
-//line simplify.gw:645
+//line simplify.gw:699
 											}
 
-//line simplify.gw:727
+//line simplify.gw:783
 										}
 										mems++
 										mem[mem[cc].right].left = avail
 										avail = mem[cc].left
-//line simplify.gw:729
+//line simplify.gw:785
 										mems++
 										mem[cc].cls = 0
 										clausesGone++
 
-//line simplify.gw:676
+//line simplify.gw:731
 									}
 								}
 
-//line simplify.gw:869
+//line simplify.gw:929
 
-//line simplify.gw:541
+//line simplify.gw:591
 								for toDo != 0 {
 									k = toDo
 									mems++
 									toDo = vmem[k].link
-//line simplify.gw:544
+//line simplify.gw:594
 									if vmem[k].status != elimQuiet {
 										if vmem[k].status == forcedTrue {
 											l = k + k
@@ -3824,36 +3824,36 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 										mems++
 										vmem[k].stable = 1
-//line simplify.gw:552
+//line simplify.gw:602
 
-//line simplify.gw:620
+//line simplify.gw:672
 										for mems, ll = mems+1, mem[l].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 											mems++
 											cd = mem[ll].cls
-//line simplify.gw:622
+//line simplify.gw:674
 											for mems, p = mems+1, mem[cd].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 												if p != ll {
 													mems++
 													w = mem[p].lit
-//line simplify.gw:625
+//line simplify.gw:677
 
-//line simplify.gw:639
+//line simplify.gw:693
 													mems++
 													q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 													mems += 2
 													mem[q].down = r
 													mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 													mems++
 													vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 													mems += 2
 													mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 													if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 														kv = w >> 1
 														mems++
 														if vmem[kv].status == varNorm {
@@ -3865,54 +3865,54 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															}
 															vmem[kv].link = toDo
 															toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 														} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 															mems++
 															vmem[kv].status = elimQuiet
 															vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 														}
 
-//line simplify.gw:645
+//line simplify.gw:699
 													}
 
-//line simplify.gw:626
+//line simplify.gw:678
 												}
 											}
 											mems++
 											mem[mem[cd].right].left = avail
 											avail = mem[cd].left
-//line simplify.gw:629
+//line simplify.gw:681
 											mems++
 											mem[cd].cls = 0
 											clausesGone++
-//line simplify.gw:630
+//line simplify.gw:682
 										}
 
-//line simplify.gw:553
+//line simplify.gw:603
 
-//line simplify.gw:583
+//line simplify.gw:634
 										for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 											mems++
 											cd = mem[ll].cls
-//line simplify.gw:585
+//line simplify.gw:636
 											mems++
 											p, q = mem[ll].left, mem[ll].right
-//line simplify.gw:586
+//line simplify.gw:637
 											mems += 2
 											mem[p].right = q
 											mem[q].left = p
-//line simplify.gw:587
+//line simplify.gw:638
 											mems++
 											mem[ll].left = avail
 											avail = ll
-//line simplify.gw:588
+//line simplify.gw:639
 											mems++
 											j = mem[cd].cls - 1
-//line simplify.gw:589
+//line simplify.gw:640
 											mems++
 											mem[cd].cls = j
-//line simplify.gw:590
+//line simplify.gw:641
 											if j == 1 {
 												mems++
 												if p == cd {
@@ -3921,7 +3921,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 													w = mem[p].lit
 												}
 
-//line simplify.gw:481
+//line simplify.gw:526
 												kv = w >> 1
 												mems++
 												if w&1 != 0 {
@@ -3930,7 +3930,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 														vmem[kv].status = forcedFalse
 														vmem[kv].link = toDo
 														toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 													} else if vmem[kv].status == forcedTrue {
 														goto unsat
 													}
@@ -3940,45 +3940,45 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 														vmem[kv].status = forcedTrue
 														vmem[kv].link = toDo
 														toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 													} else if vmem[kv].status == forcedFalse {
 														goto unsat
 													}
 												}
 
-//line simplify.gw:598
+//line simplify.gw:649
 											}
 
-//line simplify.gw:604
+//line simplify.gw:655
 											bits2 = 0
 											for mems, t2 = mems+1, mem[cd].right; t2 >= clsHeadTop; mems, t2 = mems+1, mem[t2].right {
 												mems += 2
 												bits2 |= mem[mem[t2].lit].sig
-//line simplify.gw:607
+//line simplify.gw:658
 											}
 											mems++
 											mem[cd].sig = bits2
 
-//line simplify.gw:600
+//line simplify.gw:651
 
-//line simplify.gw:611
+//line simplify.gw:662
 											mems++
 											if cmem[cd-litHeadTop].link == 0 {
 												mems++
 												cmem[cd-litHeadTop].link = strengthened
 												strengthened = cd
-//line simplify.gw:614
+//line simplify.gw:665
 											}
 
-//line simplify.gw:601
+//line simplify.gw:652
 										}
 
-//line simplify.gw:554
+//line simplify.gw:604
 									}
 									varsGone++
 								}
 
-//line simplify.gw:563
+//line simplify.gw:613
 								if mems > par.Timeout {
 									err = ErrTimeout
 									goto finishUp
@@ -3991,24 +3991,24 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 									}
 								}
 
-//line simplify.gw:870
+//line simplify.gw:930
 
-//line simplify.gw:876
+//line simplify.gw:936
 								mems++
 								if mem[c].cls != 0 {
 									specialcase = 0
 
-//line simplify.gw:747
+//line simplify.gw:805
 									mems += 3
 									sz, bits, v = mem[c].cls, mem[c].sig, mem[c].left
-//line simplify.gw:748
+//line simplify.gw:806
 									for mems, vv = mems+1, v; vv >= clsHeadTop; mems, vv = mems+1, mem[vv].left {
 										mems++
 										u = mem[vv].lit
-//line simplify.gw:750
+//line simplify.gw:808
 										if specialcase != 0 {
 
-//line simplify.gw:1402
+//line simplify.gw:1491
 											mems++
 											if mem[u^1].cls != round {
 												continue
@@ -4022,16 +4022,16 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 												continue
 											}
 
-//line simplify.gw:752
+//line simplify.gw:810
 										}
 										mems++
 										ubits = bits &^ mem[u].sig
-//line simplify.gw:754
+//line simplify.gw:812
 										for mems, pp = mems+1, mem[u^1].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp].down {
 											strTries++
 											mems++
 											cc = mem[pp].cls
-//line simplify.gw:757
+//line simplify.gw:815
 											mems++
 											if ubits&^mem[cc].sig != 0 {
 												continue
@@ -4041,80 +4041,80 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 												continue
 											}
 
-//line simplify.gw:775
+//line simplify.gw:833
 											mems++
 											q, qq = v, mem[cc].left
-//line simplify.gw:776
+//line simplify.gw:834
 											for {
 												mems += 2
 												l, ll = mem[q].lit, mem[qq].lit
-//line simplify.gw:778
+//line simplify.gw:836
 												if l == u {
 													l ^= 1
 												}
 
-//line simplify.gw:713
+//line simplify.gw:769
 												for l < ll {
 													mems++
 													qq = mem[qq].left
-//line simplify.gw:715
+//line simplify.gw:771
 													if qq < clsHeadTop {
 														ll = 0
 													} else {
 														mems++
 														ll = mem[qq].lit
-//line simplify.gw:719
+//line simplify.gw:775
 													}
 												}
 
-//line simplify.gw:782
+//line simplify.gw:840
 												if l > ll {
 													break
 												}
 												mems++
 												q = mem[q].left
-//line simplify.gw:786
+//line simplify.gw:844
 												if q < clsHeadTop {
 													l = 0
 													break
 												}
 												mems++
 												qq = mem[qq].left
-//line simplify.gw:791
+//line simplify.gw:849
 												if qq < clsHeadTop {
 													ll = 0
 													break
 												}
 											}
 
-//line simplify.gw:766
+//line simplify.gw:824
 											if l > ll {
 												strFalse++
 											} else {
 
-//line simplify.gw:801
+//line simplify.gw:860
 												ccbits = 0
 												strTotal++
 												for mems, p = mems+1, mem[cc].right; ; mems, p = mems+1, mem[p].right {
 													mems++
 													w = mem[p].lit
-//line simplify.gw:805
+//line simplify.gw:864
 													mems++
 													vmem[w>>1].stable = 0
-//line simplify.gw:806
+//line simplify.gw:865
 													if w == u^1 {
 														break
 													}
 													mems++
 													ccbits |= mem[w].sig
-//line simplify.gw:810
+//line simplify.gw:869
 												}
 												mems += 2
 												mem[w].lit--
-//line simplify.gw:812
+//line simplify.gw:871
 												if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 													kv = w >> 1
 													mems++
 													if vmem[kv].status == varNorm {
@@ -4126,64 +4126,64 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 														}
 														vmem[kv].link = toDo
 														toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 													} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 														mems++
 														vmem[kv].status = elimQuiet
 														vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 													}
 
-//line simplify.gw:814
+//line simplify.gw:873
 												}
 
-//line simplify.gw:831
+//line simplify.gw:890
 												mems++
 												q, w = mem[p].up, mem[p].down
-//line simplify.gw:832
+//line simplify.gw:891
 												mems += 2
 												mem[q].down = w
 												mem[w].up = q
-//line simplify.gw:833
+//line simplify.gw:892
 												mems++
 												q, w = mem[p].right, mem[p].left
-//line simplify.gw:834
+//line simplify.gw:893
 												mems += 2
 												mem[q].left = w
 												mem[w].right = q
-//line simplify.gw:835
+//line simplify.gw:894
 												mems++
 												mem[p].left = avail
 												avail = p
 
-//line simplify.gw:816
+//line simplify.gw:875
 												for p = q; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 													mems++
 													q = mem[p].lit
-//line simplify.gw:818
+//line simplify.gw:877
 													mems++
 													vmem[q>>1].stable = 0
-//line simplify.gw:819
+//line simplify.gw:878
 													mems++
 													ccbits |= mem[q].sig
-//line simplify.gw:820
+//line simplify.gw:879
 												}
 												mems++
 												mem[cc].sig = ccbits
 
-//line simplify.gw:841
+//line simplify.gw:901
 												mems += 2
 												mem[cc].cls--
-//line simplify.gw:842
+//line simplify.gw:902
 												if mem[cc].cls <= 1 {
 													if mem[cc].cls == 0 {
-														panic("sat: 이럴 수는 없다 (strengthening)")
+														panic("sat: this can't happen (strengthening)")
 													}
 													mems += 2
 													w = mem[mem[cc].right].lit
-//line simplify.gw:847
+//line simplify.gw:907
 
-//line simplify.gw:481
+//line simplify.gw:526
 													kv = w >> 1
 													mems++
 													if w&1 != 0 {
@@ -4192,7 +4192,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															vmem[kv].status = forcedFalse
 															vmem[kv].link = toDo
 															toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 														} else if vmem[kv].status == forcedTrue {
 															goto unsat
 														}
@@ -4202,37 +4202,37 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															vmem[kv].status = forcedTrue
 															vmem[kv].link = toDo
 															toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 														} else if vmem[kv].status == forcedFalse {
 															goto unsat
 														}
 													}
 
-//line simplify.gw:848
+//line simplify.gw:908
 												}
 
-//line simplify.gw:823
+//line simplify.gw:882
 												mems++
 												if cmem[cc-litHeadTop].link == 0 {
 													mems++
 													cmem[cc-litHeadTop].link = strengthened
 													strengthened = cc
-//line simplify.gw:826
+//line simplify.gw:885
 												}
 
-//line simplify.gw:770
+//line simplify.gw:828
 											}
 										}
 									}
 
-//line simplify.gw:880
+//line simplify.gw:940
 
-//line simplify.gw:541
+//line simplify.gw:591
 									for toDo != 0 {
 										k = toDo
 										mems++
 										toDo = vmem[k].link
-//line simplify.gw:544
+//line simplify.gw:594
 										if vmem[k].status != elimQuiet {
 											if vmem[k].status == forcedTrue {
 												l = k + k
@@ -4242,36 +4242,36 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 											mems++
 											vmem[k].stable = 1
-//line simplify.gw:552
+//line simplify.gw:602
 
-//line simplify.gw:620
+//line simplify.gw:672
 											for mems, ll = mems+1, mem[l].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 												mems++
 												cd = mem[ll].cls
-//line simplify.gw:622
+//line simplify.gw:674
 												for mems, p = mems+1, mem[cd].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 													if p != ll {
 														mems++
 														w = mem[p].lit
-//line simplify.gw:625
+//line simplify.gw:677
 
-//line simplify.gw:639
+//line simplify.gw:693
 														mems++
 														q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 														mems += 2
 														mem[q].down = r
 														mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 														mems++
 														vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 														mems += 2
 														mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 														if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 															kv = w >> 1
 															mems++
 															if vmem[kv].status == varNorm {
@@ -4283,54 +4283,54 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 																}
 																vmem[kv].link = toDo
 																toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 															} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 																mems++
 																vmem[kv].status = elimQuiet
 																vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 															}
 
-//line simplify.gw:645
+//line simplify.gw:699
 														}
 
-//line simplify.gw:626
+//line simplify.gw:678
 													}
 												}
 												mems++
 												mem[mem[cd].right].left = avail
 												avail = mem[cd].left
-//line simplify.gw:629
+//line simplify.gw:681
 												mems++
 												mem[cd].cls = 0
 												clausesGone++
-//line simplify.gw:630
+//line simplify.gw:682
 											}
 
-//line simplify.gw:553
+//line simplify.gw:603
 
-//line simplify.gw:583
+//line simplify.gw:634
 											for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 												mems++
 												cd = mem[ll].cls
-//line simplify.gw:585
+//line simplify.gw:636
 												mems++
 												p, q = mem[ll].left, mem[ll].right
-//line simplify.gw:586
+//line simplify.gw:637
 												mems += 2
 												mem[p].right = q
 												mem[q].left = p
-//line simplify.gw:587
+//line simplify.gw:638
 												mems++
 												mem[ll].left = avail
 												avail = ll
-//line simplify.gw:588
+//line simplify.gw:639
 												mems++
 												j = mem[cd].cls - 1
-//line simplify.gw:589
+//line simplify.gw:640
 												mems++
 												mem[cd].cls = j
-//line simplify.gw:590
+//line simplify.gw:641
 												if j == 1 {
 													mems++
 													if p == cd {
@@ -4339,7 +4339,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 														w = mem[p].lit
 													}
 
-//line simplify.gw:481
+//line simplify.gw:526
 													kv = w >> 1
 													mems++
 													if w&1 != 0 {
@@ -4348,7 +4348,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															vmem[kv].status = forcedFalse
 															vmem[kv].link = toDo
 															toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 														} else if vmem[kv].status == forcedTrue {
 															goto unsat
 														}
@@ -4358,45 +4358,45 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															vmem[kv].status = forcedTrue
 															vmem[kv].link = toDo
 															toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 														} else if vmem[kv].status == forcedFalse {
 															goto unsat
 														}
 													}
 
-//line simplify.gw:598
+//line simplify.gw:649
 												}
 
-//line simplify.gw:604
+//line simplify.gw:655
 												bits2 = 0
 												for mems, t2 = mems+1, mem[cd].right; t2 >= clsHeadTop; mems, t2 = mems+1, mem[t2].right {
 													mems += 2
 													bits2 |= mem[mem[t2].lit].sig
-//line simplify.gw:607
+//line simplify.gw:658
 												}
 												mems++
 												mem[cd].sig = bits2
 
-//line simplify.gw:600
+//line simplify.gw:651
 
-//line simplify.gw:611
+//line simplify.gw:662
 												mems++
 												if cmem[cd-litHeadTop].link == 0 {
 													mems++
 													cmem[cd-litHeadTop].link = strengthened
 													strengthened = cd
-//line simplify.gw:614
+//line simplify.gw:665
 												}
 
-//line simplify.gw:601
+//line simplify.gw:652
 											}
 
-//line simplify.gw:554
+//line simplify.gw:604
 										}
 										varsGone++
 									}
 
-//line simplify.gw:563
+//line simplify.gw:613
 									if mems > par.Timeout {
 										err = ErrTimeout
 										goto finishUp
@@ -4409,27 +4409,27 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										}
 									}
 
-//line simplify.gw:881
+//line simplify.gw:941
 									mems++
 									mem[c].lit = round
-//line simplify.gw:882
+//line simplify.gw:942
 									mems++
 									cmem[c-litHeadTop].size = 0
-//line simplify.gw:883
+//line simplify.gw:943
 								}
 
-//line simplify.gw:871
+//line simplify.gw:931
 							}
 						}
 						c = csave
 
-//line simplify.gw:1372
+//line simplify.gw:1459
 					} else if cmem[c-litHeadTop].size&1 != 0 {
-						panic("sat: 이럴 수는 없다 (new clause not all new)")
+						panic("sat: this can't happen (new clause not all new)")
 					}
 					if cmem[c-litHeadTop].size&3 != 0 {
 
-//line simplify.gw:1385
+//line simplify.gw:1474
 						switch {
 						case cmem[c-litHeadTop].size&1 != 0:
 							specialcase = 0
@@ -4440,17 +4440,17 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 						}
 						if specialcase >= 0 {
 
-//line simplify.gw:747
+//line simplify.gw:805
 							mems += 3
 							sz, bits, v = mem[c].cls, mem[c].sig, mem[c].left
-//line simplify.gw:748
+//line simplify.gw:806
 							for mems, vv = mems+1, v; vv >= clsHeadTop; mems, vv = mems+1, mem[vv].left {
 								mems++
 								u = mem[vv].lit
-//line simplify.gw:750
+//line simplify.gw:808
 								if specialcase != 0 {
 
-//line simplify.gw:1402
+//line simplify.gw:1491
 									mems++
 									if mem[u^1].cls != round {
 										continue
@@ -4464,16 +4464,16 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										continue
 									}
 
-//line simplify.gw:752
+//line simplify.gw:810
 								}
 								mems++
 								ubits = bits &^ mem[u].sig
-//line simplify.gw:754
+//line simplify.gw:812
 								for mems, pp = mems+1, mem[u^1].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp].down {
 									strTries++
 									mems++
 									cc = mem[pp].cls
-//line simplify.gw:757
+//line simplify.gw:815
 									mems++
 									if ubits&^mem[cc].sig != 0 {
 										continue
@@ -4483,80 +4483,80 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										continue
 									}
 
-//line simplify.gw:775
+//line simplify.gw:833
 									mems++
 									q, qq = v, mem[cc].left
-//line simplify.gw:776
+//line simplify.gw:834
 									for {
 										mems += 2
 										l, ll = mem[q].lit, mem[qq].lit
-//line simplify.gw:778
+//line simplify.gw:836
 										if l == u {
 											l ^= 1
 										}
 
-//line simplify.gw:713
+//line simplify.gw:769
 										for l < ll {
 											mems++
 											qq = mem[qq].left
-//line simplify.gw:715
+//line simplify.gw:771
 											if qq < clsHeadTop {
 												ll = 0
 											} else {
 												mems++
 												ll = mem[qq].lit
-//line simplify.gw:719
+//line simplify.gw:775
 											}
 										}
 
-//line simplify.gw:782
+//line simplify.gw:840
 										if l > ll {
 											break
 										}
 										mems++
 										q = mem[q].left
-//line simplify.gw:786
+//line simplify.gw:844
 										if q < clsHeadTop {
 											l = 0
 											break
 										}
 										mems++
 										qq = mem[qq].left
-//line simplify.gw:791
+//line simplify.gw:849
 										if qq < clsHeadTop {
 											ll = 0
 											break
 										}
 									}
 
-//line simplify.gw:766
+//line simplify.gw:824
 									if l > ll {
 										strFalse++
 									} else {
 
-//line simplify.gw:801
+//line simplify.gw:860
 										ccbits = 0
 										strTotal++
 										for mems, p = mems+1, mem[cc].right; ; mems, p = mems+1, mem[p].right {
 											mems++
 											w = mem[p].lit
-//line simplify.gw:805
+//line simplify.gw:864
 											mems++
 											vmem[w>>1].stable = 0
-//line simplify.gw:806
+//line simplify.gw:865
 											if w == u^1 {
 												break
 											}
 											mems++
 											ccbits |= mem[w].sig
-//line simplify.gw:810
+//line simplify.gw:869
 										}
 										mems += 2
 										mem[w].lit--
-//line simplify.gw:812
+//line simplify.gw:871
 										if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 											kv = w >> 1
 											mems++
 											if vmem[kv].status == varNorm {
@@ -4568,64 +4568,64 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 												}
 												vmem[kv].link = toDo
 												toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 											} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 												mems++
 												vmem[kv].status = elimQuiet
 												vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 											}
 
-//line simplify.gw:814
+//line simplify.gw:873
 										}
 
-//line simplify.gw:831
+//line simplify.gw:890
 										mems++
 										q, w = mem[p].up, mem[p].down
-//line simplify.gw:832
+//line simplify.gw:891
 										mems += 2
 										mem[q].down = w
 										mem[w].up = q
-//line simplify.gw:833
+//line simplify.gw:892
 										mems++
 										q, w = mem[p].right, mem[p].left
-//line simplify.gw:834
+//line simplify.gw:893
 										mems += 2
 										mem[q].left = w
 										mem[w].right = q
-//line simplify.gw:835
+//line simplify.gw:894
 										mems++
 										mem[p].left = avail
 										avail = p
 
-//line simplify.gw:816
+//line simplify.gw:875
 										for p = q; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 											mems++
 											q = mem[p].lit
-//line simplify.gw:818
+//line simplify.gw:877
 											mems++
 											vmem[q>>1].stable = 0
-//line simplify.gw:819
+//line simplify.gw:878
 											mems++
 											ccbits |= mem[q].sig
-//line simplify.gw:820
+//line simplify.gw:879
 										}
 										mems++
 										mem[cc].sig = ccbits
 
-//line simplify.gw:841
+//line simplify.gw:901
 										mems += 2
 										mem[cc].cls--
-//line simplify.gw:842
+//line simplify.gw:902
 										if mem[cc].cls <= 1 {
 											if mem[cc].cls == 0 {
-												panic("sat: 이럴 수는 없다 (strengthening)")
+												panic("sat: this can't happen (strengthening)")
 											}
 											mems += 2
 											w = mem[mem[cc].right].lit
-//line simplify.gw:847
+//line simplify.gw:907
 
-//line simplify.gw:481
+//line simplify.gw:526
 											kv = w >> 1
 											mems++
 											if w&1 != 0 {
@@ -4634,7 +4634,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 													vmem[kv].status = forcedFalse
 													vmem[kv].link = toDo
 													toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 												} else if vmem[kv].status == forcedTrue {
 													goto unsat
 												}
@@ -4644,40 +4644,40 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 													vmem[kv].status = forcedTrue
 													vmem[kv].link = toDo
 													toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 												} else if vmem[kv].status == forcedFalse {
 													goto unsat
 												}
 											}
 
-//line simplify.gw:848
+//line simplify.gw:908
 										}
 
-//line simplify.gw:823
+//line simplify.gw:882
 										mems++
 										if cmem[cc-litHeadTop].link == 0 {
 											mems++
 											cmem[cc-litHeadTop].link = strengthened
 											strengthened = cc
-//line simplify.gw:826
+//line simplify.gw:885
 										}
 
-//line simplify.gw:770
+//line simplify.gw:828
 									}
 								}
 							}
 
-//line simplify.gw:1395
+//line simplify.gw:1484
 
-//line simplify.gw:860
+//line simplify.gw:920
 							csave = c
 
-//line simplify.gw:541
+//line simplify.gw:591
 							for toDo != 0 {
 								k = toDo
 								mems++
 								toDo = vmem[k].link
-//line simplify.gw:544
+//line simplify.gw:594
 								if vmem[k].status != elimQuiet {
 									if vmem[k].status == forcedTrue {
 										l = k + k
@@ -4687,36 +4687,36 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 									pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 									mems++
 									vmem[k].stable = 1
-//line simplify.gw:552
+//line simplify.gw:602
 
-//line simplify.gw:620
+//line simplify.gw:672
 									for mems, ll = mems+1, mem[l].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 										mems++
 										cd = mem[ll].cls
-//line simplify.gw:622
+//line simplify.gw:674
 										for mems, p = mems+1, mem[cd].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 											if p != ll {
 												mems++
 												w = mem[p].lit
-//line simplify.gw:625
+//line simplify.gw:677
 
-//line simplify.gw:639
+//line simplify.gw:693
 												mems++
 												q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 												mems += 2
 												mem[q].down = r
 												mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 												mems++
 												vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 												mems += 2
 												mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 												if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 													kv = w >> 1
 													mems++
 													if vmem[kv].status == varNorm {
@@ -4728,54 +4728,54 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 														}
 														vmem[kv].link = toDo
 														toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 													} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 														mems++
 														vmem[kv].status = elimQuiet
 														vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 													}
 
-//line simplify.gw:645
+//line simplify.gw:699
 												}
 
-//line simplify.gw:626
+//line simplify.gw:678
 											}
 										}
 										mems++
 										mem[mem[cd].right].left = avail
 										avail = mem[cd].left
-//line simplify.gw:629
+//line simplify.gw:681
 										mems++
 										mem[cd].cls = 0
 										clausesGone++
-//line simplify.gw:630
+//line simplify.gw:682
 									}
 
-//line simplify.gw:553
+//line simplify.gw:603
 
-//line simplify.gw:583
+//line simplify.gw:634
 									for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 										mems++
 										cd = mem[ll].cls
-//line simplify.gw:585
+//line simplify.gw:636
 										mems++
 										p, q = mem[ll].left, mem[ll].right
-//line simplify.gw:586
+//line simplify.gw:637
 										mems += 2
 										mem[p].right = q
 										mem[q].left = p
-//line simplify.gw:587
+//line simplify.gw:638
 										mems++
 										mem[ll].left = avail
 										avail = ll
-//line simplify.gw:588
+//line simplify.gw:639
 										mems++
 										j = mem[cd].cls - 1
-//line simplify.gw:589
+//line simplify.gw:640
 										mems++
 										mem[cd].cls = j
-//line simplify.gw:590
+//line simplify.gw:641
 										if j == 1 {
 											mems++
 											if p == cd {
@@ -4784,7 +4784,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 												w = mem[p].lit
 											}
 
-//line simplify.gw:481
+//line simplify.gw:526
 											kv = w >> 1
 											mems++
 											if w&1 != 0 {
@@ -4793,7 +4793,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 													vmem[kv].status = forcedFalse
 													vmem[kv].link = toDo
 													toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 												} else if vmem[kv].status == forcedTrue {
 													goto unsat
 												}
@@ -4803,45 +4803,45 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 													vmem[kv].status = forcedTrue
 													vmem[kv].link = toDo
 													toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 												} else if vmem[kv].status == forcedFalse {
 													goto unsat
 												}
 											}
 
-//line simplify.gw:598
+//line simplify.gw:649
 										}
 
-//line simplify.gw:604
+//line simplify.gw:655
 										bits2 = 0
 										for mems, t2 = mems+1, mem[cd].right; t2 >= clsHeadTop; mems, t2 = mems+1, mem[t2].right {
 											mems += 2
 											bits2 |= mem[mem[t2].lit].sig
-//line simplify.gw:607
+//line simplify.gw:658
 										}
 										mems++
 										mem[cd].sig = bits2
 
-//line simplify.gw:600
+//line simplify.gw:651
 
-//line simplify.gw:611
+//line simplify.gw:662
 										mems++
 										if cmem[cd-litHeadTop].link == 0 {
 											mems++
 											cmem[cd-litHeadTop].link = strengthened
 											strengthened = cd
-//line simplify.gw:614
+//line simplify.gw:665
 										}
 
-//line simplify.gw:601
+//line simplify.gw:652
 									}
 
-//line simplify.gw:554
+//line simplify.gw:604
 								}
 								varsGone++
 							}
 
-//line simplify.gw:563
+//line simplify.gw:613
 							if mems > par.Timeout {
 								err = ErrTimeout
 								goto finishUp
@@ -4854,42 +4854,42 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 								}
 							}
 
-//line simplify.gw:862
+//line simplify.gw:922
 							for strengthened != sentinel {
 								c = strengthened
 								mems++
 								strengthened = cmem[c-litHeadTop].link
-//line simplify.gw:865
+//line simplify.gw:925
 								mems++
 								if mem[c].cls != 0 {
 									mems++
 									cmem[c-litHeadTop].link = 0
-//line simplify.gw:868
+//line simplify.gw:928
 
-//line simplify.gw:680
+//line simplify.gw:735
 									mems += 3
 									p = mem[c].right
 									l = mem[p].lit
 									k = mem[l].lit
-//line simplify.gw:681
+//line simplify.gw:736
 									for mems, p = mems+1, mem[p].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 										mems++
 										ll = mem[p].lit
-//line simplify.gw:683
+//line simplify.gw:738
 										mems++
 										if mem[ll].lit < k {
 											k, l = mem[ll].lit, ll
 										}
 									}
 
-//line simplify.gw:656
+//line simplify.gw:711
 									mems += 3
 									sz, bits, v = mem[c].cls, mem[c].sig, mem[c].left
-//line simplify.gw:657
+//line simplify.gw:712
 									for mems, pp = mems+1, mem[l].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp].down {
 										mems++
 										cc = mem[pp].cls
-//line simplify.gw:659
+//line simplify.gw:714
 										if cc == c {
 											continue
 										}
@@ -4903,78 +4903,78 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											continue
 										}
 
-//line simplify.gw:693
+//line simplify.gw:749
 										mems++
 										q, qq = v, mem[cc].left
-//line simplify.gw:694
+//line simplify.gw:750
 										for {
 											mems += 2
 											l, ll = mem[q].lit, mem[qq].lit
-//line simplify.gw:696
+//line simplify.gw:752
 
-//line simplify.gw:713
+//line simplify.gw:769
 											for l < ll {
 												mems++
 												qq = mem[qq].left
-//line simplify.gw:715
+//line simplify.gw:771
 												if qq < clsHeadTop {
 													ll = 0
 												} else {
 													mems++
 													ll = mem[qq].lit
-//line simplify.gw:719
+//line simplify.gw:775
 												}
 											}
 
-//line simplify.gw:697
+//line simplify.gw:753
 											if l > ll {
 												break
 											}
 											mems++
 											q = mem[q].left
-//line simplify.gw:701
+//line simplify.gw:757
 											if q < clsHeadTop {
 												l = 0
 												break
 											}
 											mems++
 											qq = mem[qq].left
-//line simplify.gw:706
+//line simplify.gw:762
 											if qq < clsHeadTop {
 												ll = 0
 												break
 											}
 										}
 
-//line simplify.gw:672
+//line simplify.gw:727
 										if l > ll {
 											subFalse++
 										} else {
 
-//line simplify.gw:723
+//line simplify.gw:779
 											subTotal++
 											for mems, p = mems+1, mem[cc].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 												mems++
 												w = mem[p].lit
-//line simplify.gw:726
+//line simplify.gw:782
 
-//line simplify.gw:639
+//line simplify.gw:693
 												mems++
 												q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 												mems += 2
 												mem[q].down = r
 												mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 												mems++
 												vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 												mems += 2
 												mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 												if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 													kv = w >> 1
 													mems++
 													if vmem[kv].status == varNorm {
@@ -4986,39 +4986,39 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 														}
 														vmem[kv].link = toDo
 														toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 													} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 														mems++
 														vmem[kv].status = elimQuiet
 														vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 													}
 
-//line simplify.gw:645
+//line simplify.gw:699
 												}
 
-//line simplify.gw:727
+//line simplify.gw:783
 											}
 											mems++
 											mem[mem[cc].right].left = avail
 											avail = mem[cc].left
-//line simplify.gw:729
+//line simplify.gw:785
 											mems++
 											mem[cc].cls = 0
 											clausesGone++
 
-//line simplify.gw:676
+//line simplify.gw:731
 										}
 									}
 
-//line simplify.gw:869
+//line simplify.gw:929
 
-//line simplify.gw:541
+//line simplify.gw:591
 									for toDo != 0 {
 										k = toDo
 										mems++
 										toDo = vmem[k].link
-//line simplify.gw:544
+//line simplify.gw:594
 										if vmem[k].status != elimQuiet {
 											if vmem[k].status == forcedTrue {
 												l = k + k
@@ -5028,36 +5028,36 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 											mems++
 											vmem[k].stable = 1
-//line simplify.gw:552
+//line simplify.gw:602
 
-//line simplify.gw:620
+//line simplify.gw:672
 											for mems, ll = mems+1, mem[l].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 												mems++
 												cd = mem[ll].cls
-//line simplify.gw:622
+//line simplify.gw:674
 												for mems, p = mems+1, mem[cd].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 													if p != ll {
 														mems++
 														w = mem[p].lit
-//line simplify.gw:625
+//line simplify.gw:677
 
-//line simplify.gw:639
+//line simplify.gw:693
 														mems++
 														q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 														mems += 2
 														mem[q].down = r
 														mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 														mems++
 														vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 														mems += 2
 														mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 														if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 															kv = w >> 1
 															mems++
 															if vmem[kv].status == varNorm {
@@ -5069,54 +5069,54 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 																}
 																vmem[kv].link = toDo
 																toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 															} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 																mems++
 																vmem[kv].status = elimQuiet
 																vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 															}
 
-//line simplify.gw:645
+//line simplify.gw:699
 														}
 
-//line simplify.gw:626
+//line simplify.gw:678
 													}
 												}
 												mems++
 												mem[mem[cd].right].left = avail
 												avail = mem[cd].left
-//line simplify.gw:629
+//line simplify.gw:681
 												mems++
 												mem[cd].cls = 0
 												clausesGone++
-//line simplify.gw:630
+//line simplify.gw:682
 											}
 
-//line simplify.gw:553
+//line simplify.gw:603
 
-//line simplify.gw:583
+//line simplify.gw:634
 											for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 												mems++
 												cd = mem[ll].cls
-//line simplify.gw:585
+//line simplify.gw:636
 												mems++
 												p, q = mem[ll].left, mem[ll].right
-//line simplify.gw:586
+//line simplify.gw:637
 												mems += 2
 												mem[p].right = q
 												mem[q].left = p
-//line simplify.gw:587
+//line simplify.gw:638
 												mems++
 												mem[ll].left = avail
 												avail = ll
-//line simplify.gw:588
+//line simplify.gw:639
 												mems++
 												j = mem[cd].cls - 1
-//line simplify.gw:589
+//line simplify.gw:640
 												mems++
 												mem[cd].cls = j
-//line simplify.gw:590
+//line simplify.gw:641
 												if j == 1 {
 													mems++
 													if p == cd {
@@ -5125,7 +5125,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 														w = mem[p].lit
 													}
 
-//line simplify.gw:481
+//line simplify.gw:526
 													kv = w >> 1
 													mems++
 													if w&1 != 0 {
@@ -5134,7 +5134,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															vmem[kv].status = forcedFalse
 															vmem[kv].link = toDo
 															toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 														} else if vmem[kv].status == forcedTrue {
 															goto unsat
 														}
@@ -5144,45 +5144,45 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															vmem[kv].status = forcedTrue
 															vmem[kv].link = toDo
 															toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 														} else if vmem[kv].status == forcedFalse {
 															goto unsat
 														}
 													}
 
-//line simplify.gw:598
+//line simplify.gw:649
 												}
 
-//line simplify.gw:604
+//line simplify.gw:655
 												bits2 = 0
 												for mems, t2 = mems+1, mem[cd].right; t2 >= clsHeadTop; mems, t2 = mems+1, mem[t2].right {
 													mems += 2
 													bits2 |= mem[mem[t2].lit].sig
-//line simplify.gw:607
+//line simplify.gw:658
 												}
 												mems++
 												mem[cd].sig = bits2
 
-//line simplify.gw:600
+//line simplify.gw:651
 
-//line simplify.gw:611
+//line simplify.gw:662
 												mems++
 												if cmem[cd-litHeadTop].link == 0 {
 													mems++
 													cmem[cd-litHeadTop].link = strengthened
 													strengthened = cd
-//line simplify.gw:614
+//line simplify.gw:665
 												}
 
-//line simplify.gw:601
+//line simplify.gw:652
 											}
 
-//line simplify.gw:554
+//line simplify.gw:604
 										}
 										varsGone++
 									}
 
-//line simplify.gw:563
+//line simplify.gw:613
 									if mems > par.Timeout {
 										err = ErrTimeout
 										goto finishUp
@@ -5195,24 +5195,24 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 										}
 									}
 
-//line simplify.gw:870
+//line simplify.gw:930
 
-//line simplify.gw:876
+//line simplify.gw:936
 									mems++
 									if mem[c].cls != 0 {
 										specialcase = 0
 
-//line simplify.gw:747
+//line simplify.gw:805
 										mems += 3
 										sz, bits, v = mem[c].cls, mem[c].sig, mem[c].left
-//line simplify.gw:748
+//line simplify.gw:806
 										for mems, vv = mems+1, v; vv >= clsHeadTop; mems, vv = mems+1, mem[vv].left {
 											mems++
 											u = mem[vv].lit
-//line simplify.gw:750
+//line simplify.gw:808
 											if specialcase != 0 {
 
-//line simplify.gw:1402
+//line simplify.gw:1491
 												mems++
 												if mem[u^1].cls != round {
 													continue
@@ -5226,16 +5226,16 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 													continue
 												}
 
-//line simplify.gw:752
+//line simplify.gw:810
 											}
 											mems++
 											ubits = bits &^ mem[u].sig
-//line simplify.gw:754
+//line simplify.gw:812
 											for mems, pp = mems+1, mem[u^1].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp].down {
 												strTries++
 												mems++
 												cc = mem[pp].cls
-//line simplify.gw:757
+//line simplify.gw:815
 												mems++
 												if ubits&^mem[cc].sig != 0 {
 													continue
@@ -5245,80 +5245,80 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 													continue
 												}
 
-//line simplify.gw:775
+//line simplify.gw:833
 												mems++
 												q, qq = v, mem[cc].left
-//line simplify.gw:776
+//line simplify.gw:834
 												for {
 													mems += 2
 													l, ll = mem[q].lit, mem[qq].lit
-//line simplify.gw:778
+//line simplify.gw:836
 													if l == u {
 														l ^= 1
 													}
 
-//line simplify.gw:713
+//line simplify.gw:769
 													for l < ll {
 														mems++
 														qq = mem[qq].left
-//line simplify.gw:715
+//line simplify.gw:771
 														if qq < clsHeadTop {
 															ll = 0
 														} else {
 															mems++
 															ll = mem[qq].lit
-//line simplify.gw:719
+//line simplify.gw:775
 														}
 													}
 
-//line simplify.gw:782
+//line simplify.gw:840
 													if l > ll {
 														break
 													}
 													mems++
 													q = mem[q].left
-//line simplify.gw:786
+//line simplify.gw:844
 													if q < clsHeadTop {
 														l = 0
 														break
 													}
 													mems++
 													qq = mem[qq].left
-//line simplify.gw:791
+//line simplify.gw:849
 													if qq < clsHeadTop {
 														ll = 0
 														break
 													}
 												}
 
-//line simplify.gw:766
+//line simplify.gw:824
 												if l > ll {
 													strFalse++
 												} else {
 
-//line simplify.gw:801
+//line simplify.gw:860
 													ccbits = 0
 													strTotal++
 													for mems, p = mems+1, mem[cc].right; ; mems, p = mems+1, mem[p].right {
 														mems++
 														w = mem[p].lit
-//line simplify.gw:805
+//line simplify.gw:864
 														mems++
 														vmem[w>>1].stable = 0
-//line simplify.gw:806
+//line simplify.gw:865
 														if w == u^1 {
 															break
 														}
 														mems++
 														ccbits |= mem[w].sig
-//line simplify.gw:810
+//line simplify.gw:869
 													}
 													mems += 2
 													mem[w].lit--
-//line simplify.gw:812
+//line simplify.gw:871
 													if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 														kv = w >> 1
 														mems++
 														if vmem[kv].status == varNorm {
@@ -5330,64 +5330,64 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															}
 															vmem[kv].link = toDo
 															toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 														} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 															mems++
 															vmem[kv].status = elimQuiet
 															vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 														}
 
-//line simplify.gw:814
+//line simplify.gw:873
 													}
 
-//line simplify.gw:831
+//line simplify.gw:890
 													mems++
 													q, w = mem[p].up, mem[p].down
-//line simplify.gw:832
+//line simplify.gw:891
 													mems += 2
 													mem[q].down = w
 													mem[w].up = q
-//line simplify.gw:833
+//line simplify.gw:892
 													mems++
 													q, w = mem[p].right, mem[p].left
-//line simplify.gw:834
+//line simplify.gw:893
 													mems += 2
 													mem[q].left = w
 													mem[w].right = q
-//line simplify.gw:835
+//line simplify.gw:894
 													mems++
 													mem[p].left = avail
 													avail = p
 
-//line simplify.gw:816
+//line simplify.gw:875
 													for p = q; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 														mems++
 														q = mem[p].lit
-//line simplify.gw:818
+//line simplify.gw:877
 														mems++
 														vmem[q>>1].stable = 0
-//line simplify.gw:819
+//line simplify.gw:878
 														mems++
 														ccbits |= mem[q].sig
-//line simplify.gw:820
+//line simplify.gw:879
 													}
 													mems++
 													mem[cc].sig = ccbits
 
-//line simplify.gw:841
+//line simplify.gw:901
 													mems += 2
 													mem[cc].cls--
-//line simplify.gw:842
+//line simplify.gw:902
 													if mem[cc].cls <= 1 {
 														if mem[cc].cls == 0 {
-															panic("sat: 이럴 수는 없다 (strengthening)")
+															panic("sat: this can't happen (strengthening)")
 														}
 														mems += 2
 														w = mem[mem[cc].right].lit
-//line simplify.gw:847
+//line simplify.gw:907
 
-//line simplify.gw:481
+//line simplify.gw:526
 														kv = w >> 1
 														mems++
 														if w&1 != 0 {
@@ -5396,7 +5396,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 																vmem[kv].status = forcedFalse
 																vmem[kv].link = toDo
 																toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 															} else if vmem[kv].status == forcedTrue {
 																goto unsat
 															}
@@ -5406,37 +5406,37 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 																vmem[kv].status = forcedTrue
 																vmem[kv].link = toDo
 																toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 															} else if vmem[kv].status == forcedFalse {
 																goto unsat
 															}
 														}
 
-//line simplify.gw:848
+//line simplify.gw:908
 													}
 
-//line simplify.gw:823
+//line simplify.gw:882
 													mems++
 													if cmem[cc-litHeadTop].link == 0 {
 														mems++
 														cmem[cc-litHeadTop].link = strengthened
 														strengthened = cc
-//line simplify.gw:826
+//line simplify.gw:885
 													}
 
-//line simplify.gw:770
+//line simplify.gw:828
 												}
 											}
 										}
 
-//line simplify.gw:880
+//line simplify.gw:940
 
-//line simplify.gw:541
+//line simplify.gw:591
 										for toDo != 0 {
 											k = toDo
 											mems++
 											toDo = vmem[k].link
-//line simplify.gw:544
+//line simplify.gw:594
 											if vmem[k].status != elimQuiet {
 												if vmem[k].status == forcedTrue {
 													l = k + k
@@ -5446,36 +5446,36 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 												pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 												mems++
 												vmem[k].stable = 1
-//line simplify.gw:552
+//line simplify.gw:602
 
-//line simplify.gw:620
+//line simplify.gw:672
 												for mems, ll = mems+1, mem[l].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 													mems++
 													cd = mem[ll].cls
-//line simplify.gw:622
+//line simplify.gw:674
 													for mems, p = mems+1, mem[cd].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 														if p != ll {
 															mems++
 															w = mem[p].lit
-//line simplify.gw:625
+//line simplify.gw:677
 
-//line simplify.gw:639
+//line simplify.gw:693
 															mems++
 															q, r = mem[p].up, mem[p].down
-//line simplify.gw:640
+//line simplify.gw:694
 															mems += 2
 															mem[q].down = r
 															mem[r].up = q
-//line simplify.gw:641
+//line simplify.gw:695
 															mems++
 															vmem[w>>1].stable = 0
-//line simplify.gw:642
+//line simplify.gw:696
 															mems += 2
 															mem[w].lit--
-//line simplify.gw:643
+//line simplify.gw:697
 															if mem[w].lit == 0 {
 
-//line simplify.gw:503
+//line simplify.gw:550
 																kv = w >> 1
 																mems++
 																if vmem[kv].status == varNorm {
@@ -5487,54 +5487,54 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 																	}
 																	vmem[kv].link = toDo
 																	toDo = kv
-//line simplify.gw:513
+//line simplify.gw:560
 																} else if w&1 != 0 && vmem[kv].status == forcedFalse || w&1 == 0 && vmem[kv].status == forcedTrue {
 																	mems++
 																	vmem[kv].status = elimQuiet
 																	vmem[kv].stable = 1
-//line simplify.gw:515
+//line simplify.gw:562
 																}
 
-//line simplify.gw:645
+//line simplify.gw:699
 															}
 
-//line simplify.gw:626
+//line simplify.gw:678
 														}
 													}
 													mems++
 													mem[mem[cd].right].left = avail
 													avail = mem[cd].left
-//line simplify.gw:629
+//line simplify.gw:681
 													mems++
 													mem[cd].cls = 0
 													clausesGone++
-//line simplify.gw:630
+//line simplify.gw:682
 												}
 
-//line simplify.gw:553
+//line simplify.gw:603
 
-//line simplify.gw:583
+//line simplify.gw:634
 												for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 													mems++
 													cd = mem[ll].cls
-//line simplify.gw:585
+//line simplify.gw:636
 													mems++
 													p, q = mem[ll].left, mem[ll].right
-//line simplify.gw:586
+//line simplify.gw:637
 													mems += 2
 													mem[p].right = q
 													mem[q].left = p
-//line simplify.gw:587
+//line simplify.gw:638
 													mems++
 													mem[ll].left = avail
 													avail = ll
-//line simplify.gw:588
+//line simplify.gw:639
 													mems++
 													j = mem[cd].cls - 1
-//line simplify.gw:589
+//line simplify.gw:640
 													mems++
 													mem[cd].cls = j
-//line simplify.gw:590
+//line simplify.gw:641
 													if j == 1 {
 														mems++
 														if p == cd {
@@ -5543,7 +5543,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 															w = mem[p].lit
 														}
 
-//line simplify.gw:481
+//line simplify.gw:526
 														kv = w >> 1
 														mems++
 														if w&1 != 0 {
@@ -5552,7 +5552,7 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 																vmem[kv].status = forcedFalse
 																vmem[kv].link = toDo
 																toDo = kv
-//line simplify.gw:486
+//line simplify.gw:531
 															} else if vmem[kv].status == forcedTrue {
 																goto unsat
 															}
@@ -5562,45 +5562,45 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 																vmem[kv].status = forcedTrue
 																vmem[kv].link = toDo
 																toDo = kv
-//line simplify.gw:492
+//line simplify.gw:537
 															} else if vmem[kv].status == forcedFalse {
 																goto unsat
 															}
 														}
 
-//line simplify.gw:598
+//line simplify.gw:649
 													}
 
-//line simplify.gw:604
+//line simplify.gw:655
 													bits2 = 0
 													for mems, t2 = mems+1, mem[cd].right; t2 >= clsHeadTop; mems, t2 = mems+1, mem[t2].right {
 														mems += 2
 														bits2 |= mem[mem[t2].lit].sig
-//line simplify.gw:607
+//line simplify.gw:658
 													}
 													mems++
 													mem[cd].sig = bits2
 
-//line simplify.gw:600
+//line simplify.gw:651
 
-//line simplify.gw:611
+//line simplify.gw:662
 													mems++
 													if cmem[cd-litHeadTop].link == 0 {
 														mems++
 														cmem[cd-litHeadTop].link = strengthened
 														strengthened = cd
-//line simplify.gw:614
+//line simplify.gw:665
 													}
 
-//line simplify.gw:601
+//line simplify.gw:652
 												}
 
-//line simplify.gw:554
+//line simplify.gw:604
 											}
 											varsGone++
 										}
 
-//line simplify.gw:563
+//line simplify.gw:613
 										if mems > par.Timeout {
 											err = ErrTimeout
 											goto finishUp
@@ -5613,42 +5613,42 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 											}
 										}
 
-//line simplify.gw:881
+//line simplify.gw:941
 										mems++
 										mem[c].lit = round
-//line simplify.gw:882
+//line simplify.gw:942
 										mems++
 										cmem[c-litHeadTop].size = 0
-//line simplify.gw:883
+//line simplify.gw:943
 									}
 
-//line simplify.gw:871
+//line simplify.gw:931
 								}
 							}
 							c = csave
 
-//line simplify.gw:1396
+//line simplify.gw:1485
 						}
 
-//line simplify.gw:1377
+//line simplify.gw:1464
 					}
 
-//line simplify.gw:1350
+//line simplify.gw:1436
 				}
 				mems++
 				cmem[c-litHeadTop].size = 0
-//line simplify.gw:1352
+//line simplify.gw:1438
 			}
 		}
 
-//line simplify.gw:1312
+//line simplify.gw:1395
 	}
 	round = min(round, uint32(par.MaxRounds))
 
-//line simplify.gw:233
+//line simplify.gw:255
 finishUp:
 
-//line simplify.gw:1418
+//line simplify.gw:1508
 	for c = litHeadTop; c < clsHeadTop; c++ {
 		mems++
 		if mem[c].cls != 0 {
@@ -5656,7 +5656,7 @@ finishUp:
 			for mems, p = mems+1, mem[c].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 				mems++
 				pre.cells = append(pre.cells, Lit(mem[p].lit)|first)
-//line simplify.gw:1424
+//line simplify.gw:1514
 				first = 0
 			}
 		}
@@ -5664,22 +5664,22 @@ finishUp:
 	switch {
 	case varsGone == vars:
 		if clausesGone != clauses {
-			panic("sat: 이럴 수는 없다 (vars gone but not clauses)")
+			panic("sat: this can't happen (vars gone but not clauses)")
 		}
 		status = Sat
 	case clausesGone == clauses:
-		panic("sat: 이럴 수는 없다 (clauses gone but not vars)")
+		panic("sat: this can't happen (clauses gone but not vars)")
 	default:
 		status = Unknown
 	}
 
-//line simplify.gw:235
+//line simplify.gw:257
 	goto record
 unsat:
 	status, pre.unsat = Unsat, true
 record:
 
-//line simplify.gw:1443
+//line simplify.gw:1533
 	if err == ErrMemory {
 		status = Unknown
 	} else {
@@ -5691,11 +5691,11 @@ record:
 		Vars: vars, VarsGone: varsGone, ClausesGone: clausesGone, Rounds: round,
 		Unsat: status == Unsat}
 
-//line simplify.gw:240
+//line simplify.gw:262
 	return status, err
 }
 
-//line simplify.gw:1461
+//line simplify.gw:1553
 func (s *Solver) solvePreprocessed(ctx context.Context) (Status, error) {
 	pre := s.pre
 	s.model, s.truth, s.stats = nil, nil, Stats{}
@@ -5705,7 +5705,7 @@ func (s *Solver) solvePreprocessed(ctx context.Context) (Status, error) {
 	var sol []Lit
 	if len(pre.cells) > 0 {
 
-//line simplify.gw:1481
+//line simplify.gw:1574
 		red := New()
 		red.Params = s.Params
 		renum, old := make([]int, s.NumVars()+1), []int{0}
@@ -5717,7 +5717,7 @@ func (s *Solver) solvePreprocessed(ctx context.Context) (Status, error) {
 			}
 			l &^= firstLit
 
-//line simplify.gw:1496
+//line simplify.gw:1589
 			if renum[l.Var()] == 0 {
 				renum[l.Var()] = red.NewVar().Var()
 				old = append(old, l.Var())
@@ -5728,13 +5728,13 @@ func (s *Solver) solvePreprocessed(ctx context.Context) (Status, error) {
 			}
 			clause = append(clause, nl)
 
-//line simplify.gw:1492
+//line simplify.gw:1585
 		}
 		red.AddClause(clause...)
 
-//line simplify.gw:1470
+//line simplify.gw:1562
 
-//line simplify.gw:1507
+//line simplify.gw:1600
 		st, err := red.Solve(ctx)
 		s.stats = red.stats
 		if st != Sat {
@@ -5748,10 +5748,10 @@ func (s *Solver) solvePreprocessed(ctx context.Context) (Status, error) {
 			sol = append(sol, ol)
 		}
 
-//line simplify.gw:1471
+//line simplify.gw:1563
 	}
 
-//line simplify.gw:1525
+//line simplify.gw:1620
 	val := make([]int8, 2*s.NumVars()+2)
 	model := make([]Lit, 0, s.NumVars())
 	for i := len(sol) - 1; i >= 0; i-- {
@@ -5759,7 +5759,7 @@ func (s *Solver) solvePreprocessed(ctx context.Context) (Status, error) {
 		val[sol[i]], val[sol[i]^1] = 1, -1
 	}
 
-//line simplify.gw:1545
+//line simplify.gw:1642
 	v := true
 	for i := len(pre.erp); i > 0; {
 		vv := false
@@ -5771,7 +5771,7 @@ func (s *Solver) solvePreprocessed(ctx context.Context) (Status, error) {
 				break
 			}
 
-//line simplify.gw:1564
+//line simplify.gw:1661
 			if val[e.lit] == 0 {
 				model = append(model, e.lit)
 				val[e.lit], val[e.lit^1] = 1, -1
@@ -5780,13 +5780,13 @@ func (s *Solver) solvePreprocessed(ctx context.Context) (Status, error) {
 				vv = true
 			}
 
-//line simplify.gw:1556
+//line simplify.gw:1653
 			if e.flag == erpFirst {
 				break
 			}
 		}
 
-//line simplify.gw:1573
+//line simplify.gw:1670
 		if e.flag != erpDef {
 			v = v && vv
 			continue
@@ -5800,24 +5800,24 @@ func (s *Solver) solvePreprocessed(ctx context.Context) (Status, error) {
 		}
 		v = true
 
-//line simplify.gw:1561
+//line simplify.gw:1658
 	}
 
-//line simplify.gw:1532
+//line simplify.gw:1627
 	s.model = model
 	s.truth = make([]bool, s.NumVars()+1)
 	for _, l := range model {
 		s.truth[l.Var()] = !l.IsNeg()
 	}
 
-//line simplify.gw:1473
+//line simplify.gw:1565
 	return Sat, nil
 }
 
-//line simplify.gw:1591
+//line simplify.gw:1692
 func (s *Solver) WriteSimplified(w io.Writer) error {
 	if s.pre == nil {
-		return errors.New("sat: 전처리한 결과가 없다")
+		return errors.New("sat: there is no result of preprocessing")
 	}
 	var b strings.Builder
 	for i, l := range s.pre.cells {
@@ -5834,16 +5834,16 @@ func (s *Solver) WriteSimplified(w io.Writer) error {
 	return err
 }
 
-//line simplify.gw:1613
+//line simplify.gw:1715
 func (s *Solver) WriteERP(w io.Writer) error {
 	if s.pre == nil {
-		return errors.New("sat: 전처리한 결과가 없다")
+		return errors.New("sat: there is no result of preprocessing")
 	}
 	var b strings.Builder
 	erp := s.pre.erp
 	for i := 0; i < len(erp); {
 
-//line simplify.gw:1627
+//line simplify.gw:1729
 		j, k := i+1, 0
 		for ; j < len(erp) && erp[j].flag != erpDef; j++ {
 			if erp[j].flag == erpFirst {
@@ -5863,7 +5863,7 @@ func (s *Solver) WriteERP(w io.Writer) error {
 		}
 		i = j
 
-//line simplify.gw:1621
+//line simplify.gw:1723
 	}
 	_, err := io.WriteString(w, b.String())
 	return err

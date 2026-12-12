@@ -1,6 +1,6 @@
-\input kotexgweb
+\datethis
 
-\def\title{전처리}
+\def\title{Preprocessing}
 
 @s context.Context int
 @s gbflip.RNG int
@@ -12,31 +12,46 @@
 @s Status int
 @s Stats int
 
-@* 들어가며.
-이 글은 커누스의 \.{SAT12}와 \.{SAT12-ERP}를 \GO/로 옮긴 것이다. 앞의 것은 솔버가
-아니라 {\it 전처리기\/}다. 절들을 받아 뜻을 바꾸지 않고 줄인 다음 진짜 솔버에게
-넘긴다. 뒤의 것은 그 거꾸로다. 줄인 절의 해를 받아, 전처리가 없애 버린 변수들의 값을
-되찾아 원래 절의 해로 만든다.
+@* Introduction.
+This is a \GO/ version of Knuth's \.{SAT12} and \.{SAT12-ERP}. The first of them
+isn't a solver but a {\it preprocessor}. It takes some clauses, simplifies them
+without changing their satisfiability, and passes them on to a real solver. The
+second does the reverse. It takes a solution of the simplified clauses, recovers
+the values of the variables that the preprocessor has eliminated, and thereby gets
+a solution of the original clauses.
 @^Knuth, Donald Ervin@>
 @^SAT12@>
 
-커누스가 쓰는 변환은 네 가지다. 단위 절이 강제하는 값을 박아 넣고, 한 부호로만 나오는
-``순수 리터럴''을 없앤다. 다른 절에 포섭되는 절을 지우고(subsumption), 거의
-포섭되는 절에서는 리터럴 하나를 떼어 낸다(strengthening, self-subsumption). 그리고
-가장 힘센 것으로, 변수를 분해로 {\it 소거\/}한다. 변수 $x$가 양으로 $a$번, 음으로
-$b$번 나오면 그 $a+b$개의 절을 분해한 절 $ab$개로 바꿀 수 있다. 커누스는 E\'en과
-Biere의 논문을 따라, 분해한 절이 원래보다 많지 않을 때만 소거한다.
+Knuth uses four kinds of transformations. He assigns the values that are forced by
+unit clauses, and gets rid of ``pure literals,'' which occur with only one sign. He
+removes a clause that's subsumed by another. From a clause that's {\it almost\/}
+subsumed he removes a literal; this is ``strengthening'' or ``self-subsumption.''
+And finally, the most powerful of all, he {\it eliminates\/} variables by
+resolution. If variable $x$ occurs positively $a$ times and negatively $b$ times,
+those $a+b$ clauses can be replaced by the $ab$ clauses that we get by resolving
+them. Following a paper by E\'en and Biere, Knuth eliminates $x$ only when the
+resolvents turn out to be no more numerous than the clauses they replace.
 @^E\'en, Niklas@>
 @^Biere, Armin@>
 
-@ 원칙은 이번에도 같다. {\it mem 수가 원본과 똑같이 나오게 옮긴다.} 그리고 줄인 절을
-|Solve|로 풀면 그 mem 수도 원본 파이프라인 `\.{sat12 < foo \char124\ sat13}'과 같아야 한다.
+@ The rule is the same as before: {\it The mem counts must come out exactly as they
+do in the original.} Moreover, when |Solve| is applied to the simplified clauses,
+its mems should agree with those of the original pipeline
+`\.{sat12 < foo \char124\ sat13}'.
 
-원본은 줄인 절을 표준 출력에, 되돌리는 정보를 \.{/tmp/erp} 파일에 쓴다. 파이프라인
-세 단계 사이를 파일로 잇는 셈이다. 패키지에서는 그럴 까닭이 없다. |Simplify|는 줄인
-절과 erp 자료를 솔버 안에 들고 있고, 뒤이어 부르는 |Solve|는 줄인 절을 풀고 erp를
-되짚어 원래 변수 모두의 값을 채운다. 부르는 쪽에서 보면 |Simplify|를 한 줄 더
-불렀을 뿐, |Value|와 |Model|은 여전히 원래 변수들로 답한다.
+The original writes the simplified clauses on the standard output, and the
+information for undoing the simplification on the file \.{/tmp/erp}. So files are
+what hold the three stages of the pipeline together. A package doesn't need them.
+Here |Simplify| keeps the simplified clauses and the erp data inside the solver;
+and |Solve|, when it's called next, solves the simplified clauses and works back
+through the erp data, until every one of the original variables has a value. As far
+as the caller is concerned, there's just one more line, which calls |Simplify|;
+|Value| and |Model| still answer in terms of the original variables.
+
+Readers who like to have the originals at their side will find \.{sat12.w} and
+\.{sat12-erp.w} on Knuth's home page, in the directory
+\.{https://www-cs-faculty.stanford.edu/\~knuth/programs/}. Again I've used his
+names for the sections wherever I could.
 
 @c
 package sat
@@ -52,26 +67,27 @@ import (
 	"github.com/sjnam/go-sgb/gbflip"
 )
 
-@<자료 구조@>
+@<Global declarations@>
 
-@<함수들@>
+@<Functions@>
 
-@* 겉모습.
-매개변수는 커누스의 명령 줄 선택들이다. 솔버의 |Params|와 글자가 겹치므로(가령
-\.m과 \.T) 따로 둔다.
+@* The outside view.
+The parameters are Knuth's command-line options. They have a structure of their
+own, because some of the letters (for instance \.m and \.T) are the same as those of
+the solver's |Params|.
 
-@<자료 구조@>=
+@<Global declarations@>=
 type SimplifyParams struct {
-	Seed      int    // \.s: 난수 씨앗 (0)
-	MemMax    uint64 // \.m: |mem| 칸 수의 하한 (100000)
-	Cutoff    int    // \.c: 두 부호가 모두 이보다 많이 나오면 소거하지 않는다 (10)
-	Optimism  uint64 // \.C: $ab$가 $a+b$보다 이만큼 넘게 크면 소거하지 않는다 (25)
-	Buckets   int    // \.B: 소거 후보를 가르는 차수의 상한 (32)
-	MaxRounds int    // \.t: 소거를 되풀이하는 횟수의 상한
-	Timeout   uint64 // \.T: mem 한도
+	Seed      int    // \.s: seed for random numbers (0)
+	MemMax    uint64 // \.m: minimum number of cells in |mem| (100000)
+	Cutoff    int    // \.c: don't eliminate if both signs occur more often (10)
+	Optimism  uint64 // \.C: don't eliminate if $ab$ exceeds $a+b$ by more (25)
+	Buckets   int    // \.B: number of buckets for elimination candidates (32)
+	MaxRounds int    // \.t: maximum number of rounds of elimination
+	Timeout   uint64 // \.T: limit on mems
 }
 
-@ @<자료 구조@>=
+@ @<Global declarations@>=
 var defaultSimplifyParams = SimplifyParams{
 	MemMax:    100000,
 	Cutoff:    10,
@@ -81,13 +97,14 @@ var defaultSimplifyParams = SimplifyParams{
 	Timeout:   0x1fffffffffffffff,
 }
 
-@ 커누스식 선택 하나를 반영하는 문. 결과에 영향이 없는 \.v, \.h, \.b는 받아 두기만
-한다. erp 파일 이름을 주는 \.e는 패키지에 파일이 없으므로 받지 않는다.
+@ |Set| carries out one option in Knuth's style. The options \.v, \.h, and \.b are
+accepted, but they do nothing, because they don't affect the results. The option \.e,
+which names the erp file, isn't accepted, because the package has no such file.
 
-@<함수들@>=
+@<Functions@>=
 func (p *SimplifyParams) Set(opt string) error {
 	if opt == "" {
-		return errors.New("sat: 빈 선택")
+		return errors.New("sat: empty option")
 	}
 	arg := opt[1:]
 	var err error
@@ -109,39 +126,39 @@ func (p *SimplifyParams) Set(opt string) error {
 	case 'v', 'h', 'b':
 		_, err = strconv.Atoi(arg)
 	default:
-		return fmt.Errorf("sat: 모르거나 지원하지 않는 선택 %q", opt)
+		return fmt.Errorf("sat: unknown or unsupported option %q", opt)
 	}
 	if err != nil {
-		return fmt.Errorf("sat: 선택 %q: %v", opt, err)
+		return fmt.Errorf("sat: option %q: %v", opt, err)
 	}
 	return nil
 }
 
-@ 전처리가 끝나면 원본이 찍던 수들을 모아 둔다.
+@ After preprocessing, we have the numbers that the original would have printed.
 
-@<자료 구조@>=
+@<Global declarations@>=
 type SimplifyStats struct {
-	IMems, Mems                uint64 // 준비와 전처리에 든 mem
-	Bytes                      uint64 // 자료 구조의 바이트 수 (원본의 크기로 셈)
-	Cells                      uint32 // |mem|에서 쓴 칸 수
-	Subsumptions               uint32 // 포섭으로 지운 절의 수
-	Strengthenings             uint32 // 강화한 절의 수
-	SubTries, SubFalse         uint64 // 포섭 시도와 헛짚음
-	StrTries, StrFalse         uint64 // 강화 시도와 헛짚음
-	ElimTries, FuncDeps        uint64 // 소거 시도와 함수적 종속을 찾은 수
-	Vars, VarsGone             uint32 // 변수의 수와 없앤 변수의 수
-	ClausesGone                uint32 // 없앤 절의 수
-	Rounds                     uint32 // 소거를 되풀이한 횟수
-	Unsat                      bool   // 만족할 수 없음을 밝혔는가
+	IMems, Mems                uint64 // mems for setting up, and for preprocessing
+	Bytes                      uint64 // bytes of data structures, by the original's sizes
+	Cells                      uint32 // cells used in |mem|
+	Subsumptions               uint32 // clauses removed by subsumption
+	Strengthenings             uint32 // clauses strengthened
+	SubTries, SubFalse         uint64 // trials of subsumption, and false hits
+	StrTries, StrFalse         uint64 // trials of strengthening, and false hits
+	ElimTries, FuncDeps        uint64 // trials of elimination, and dependencies found
+	Vars, VarsGone             uint32 // variables, and how many of them are gone
+	ClausesGone                uint32 // how many clauses are gone
+	Rounds                     uint32 // rounds of elimination
+	Unsat                      bool   // did we prove unsatisfiability?
 }
 
-@ @<함수들@>=
+@ @<Functions@>=
 func (s *Solver) SimplifyStats() SimplifyStats { return s.simpStats }
 
-@ 통계를 원본의 출력과 같은 꼴로 적는 문. 첫 줄은 무엇을 없앴는지, 둘째 줄은
-작별 인사다.
+@ |String| formats the statistics exactly like the output of the original. The first
+line tells what has been removed, and the second is the farewell message.
 
-@<함수들@>=
+@<Functions@>=
 func (st SimplifyStats) String() string {
 	var b strings.Builder
 	switch {
@@ -156,11 +173,11 @@ func (st SimplifyStats) String() string {
 			st.Rounds, plural(uint64(st.Rounds), "", "s"))
 	}
 	fmt.Fprintf(&b, "\nAltogether %d+%d mems, %d bytes, %d cells;", st.IMems, st.Mems, st.Bytes, st.Cells)
-	@<전처리 통계의 나머지 줄들을 적는다@>
+	@<Append the other lines of statistics@>
 	return b.String()
 }
 
-@ @<전처리 통계의 나머지...@>=
+@ @<Append the other lines of statistics@>=
 if st.Subsumptions+st.Strengthenings != 0 {
 	fmt.Fprintf(&b, "\n %d subsumption%s, %d strengthening%s.",
 		st.Subsumptions, plural(uint64(st.Subsumptions), "", "s"),
@@ -173,9 +190,10 @@ if st.ElimTries != 0 {
 		ratio(st.FuncDeps, st.ElimTries), st.ElimTries)
 }
 
-@ 원본은 시도가 없으면 비율을 0으로 찍는다. 두 곳에서 부른다.
+@ The original prints a ratio of zero when there haven't been any trials. |ratio| is
+called from two places.
 
-@<함수들@>=
+@<Functions@>=
 func ratio(a, b uint64) float64 {
 	if b == 0 {
 		return 0
@@ -183,15 +201,16 @@ func ratio(a, b uint64) float64 {
 	return float64(a) / float64(b)
 }
 
-@ 솔버에 달리는 전처리의 결과. 줄인 절은 |cells|에 \.{sat.gw}의 임시 표와 같은 꼴로
-담고, erp 자료는 |erp|에 담는다. erp의 칸마다 리터럴 하나와 표가 붙는다. 표
-|erpFirst|는 절의 첫 리터럴, |erpDef|는 값을 정할 리터럴이다.
+@ Here's the result of preprocessing that gets attached to a solver. The simplified
+clauses go into |cells|, in the same form as the temporary table of \.{sat.gw}, and the
+erp data go into |erp|. Each cell of |erp| has a literal and a flag: |erpFirst| marks
+the first literal of a clause, and |erpDef| marks a literal that's to be defined.
 
-@<자료 구조@>=
+@<Global declarations@>=
 type preprocessed struct {
-	cells []Lit      // 줄인 절들
-	erp   []erpCell  // 되돌리는 자료
-	unsat bool       // 만족할 수 없음을 밝혔는가
+	cells []Lit      // the simplified clauses
+	erp   []erpCell  // data for undoing the simplification
+	unsat bool       // did we prove unsatisfiability?
 }
 
 type erpCell struct {
@@ -200,24 +219,27 @@ type erpCell struct {
 }
 
 const (
-	erpFirst = 1 // 절의 첫 리터럴
-	erpDef   = 2 // 값을 정할 리터럴
+	erpFirst = 1 // the first literal of a clause
+	erpDef   = 2 // a literal to be defined
 )
 
-@* 전처리의 뼈대.
-|Simplify|가 돌려주는 답의 뜻은 이렇다. 만족할 수 없음을 밝혔으면 |Unsat|이다. 절이
-모두 사라졌으면 |Sat|이다. 이때는 풀 것이 없고 erp 자료만으로 해가 나온다. 절이 남아
-있으면 |Unknown|이다. 뒤이어 |Solve|를 부르라는 뜻이다. |mem| 칸이 모자라면
-|ErrMemory|를 돌려주고 전처리한 것을 버린다. mem 한도에 이르거나 |context|를 거두면
-원본처럼 그때까지 줄인 것을 남기고 |ErrTimeout|이나 |ctx.Err()|를 돌려준다.
+@* The skeleton of the preprocessor.
+The answers of |Simplify| have the following meanings. |Unsat| means that the clauses
+have been proved unsatisfiable. |Sat| means that all of the clauses have disappeared;
+then there's nothing left to solve, and the erp data alone will yield a solution.
+|Unknown| means that some clauses remain, so |Solve| ought to be called next. If we run
+out of |mem| cells, we return |ErrMemory| and throw the results away. If we reach the
+limit on mems, or if the |context| is cancelled, we stick with the simplifications
+we've got so far, as the original does, and return |ErrTimeout| or |ctx.Err()|.
 
-\.{cdcl.gw}의 |Solve|처럼 커누스의 전역 변수와 레지스터 변수를 모두 지역 변수로 두고,
-레이블은 함수 몸통 바깥에 둔다. 원본의 레지스터는 |uint|이고 32비트 부호 없는 산술에
-기대는 곳이 있으므로 여기서도 |uint32|로 옮겼다.
+As in the |Solve| of \.{cdcl.gw}, all of Knuth's global variables and register variables
+become local variables, and the labels are at the outermost level of the function
+body wherever possible. The registers of the original are |uint|s, and some places
+depend on 32-bit unsigned arithmetic; so they're |uint32| here.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) Simplify(ctx context.Context) (Status, error) {
-	@<|Simplify|의 지역 변수@>
+	@<Local variables of |Simplify|@>
 	s.pre, s.simpStats = nil, SimplifyStats{}
 	if s.empty {
 		s.pre, s.simpStats.Unsat = &preprocessed{unsat: true}, true
@@ -226,26 +248,28 @@ func (s *Solver) Simplify(ctx context.Context) (Status, error) {
 	if s.clauses == 0 {
 		return Unknown, nil
 	}
-	@<전처리 매개변수를 받고 난수 발생기를 맞춘다@>
-	@<전처리의 자료 구조를 짓는다@>
+	@<Get the parameters and synchronize the random number generator@>
+	@<Set up the main data structures@>
 	imems, mems = mems, 0
-	@<더는 바뀌지 않을 때까지 전처리한다@>
+	@<Preprocess until everything is stable@>
 finishUp:
-	@<줄인 절을 적어 둔다@>
+	@<Output the simplified clauses@>
 	goto record
 unsat:
 	status, pre.unsat = Unsat, true
 record:
-	@<전처리 결과와 통계를 적어 둔다@>
+	@<Record the results and the statistics@>
 	return status, err
 }
 
-@ 레지스터 변수들. 원본의 |s|는 여기서도 받는 쪽 이름과 부딪히므로 |sz|로 부른다.
-원본에서 블록 안에 새로 선언해 바깥 변수를 가리던 것들은 이름을 따로 붙였다. 할 일
-더미를 비울 때의 |c|는 |cd|, 값을 박을 때의 |k|는 |kv|, 서명을 다시 셈할 때의
-|bits|와 |t|는 |bits2|와 |t2|다.
+@ First come the register variables. Once again the original's |s| would conflict with
+the name of our receiver, so it's called |sz|. Where the original declares a new
+variable inside a block, hiding one that's outside, I've given the inner one a name
+of its own: The |c| used while clearing the to-do stack is |cd|; the |k| used while
+forcing a value is |kv|; the |bits| and |t| used while recomputing a signature are
+|bits2| and |t2|.
 
-@<|Simplify|의 지역 변수@>=
+@<Local variables of |Simplify|@>=
 var (
 	b, c, cc, j, k, l, ll, p, pp, q, qq, r uint32
 	sz, u, uu, v, vv, w, x                 uint32
@@ -255,23 +279,25 @@ var (
 	cur                                    int
 )
 
-@ @<|Simplify|의 지역 변수@>=
+@ @<Local variables of |Simplify|@>=
 var (
 	status               Status
 	err                  error
 	par                  SimplifyParams
 	rng                  *gbflip.RNG
-	pre                  *preprocessed // 결과
+	pre                  *preprocessed // the result
 	vars, clauses, cells uint32
 	imems, mems, bytes   uint64
 )
 
-@ 원본처럼 난수 736개를 먼저 버린다. 이 프로그램은 리터럴의 서명을 만들 때 난수를 쓴다.
+@ We begin by discarding 736 random numbers, because the original has used that many to
+hash the names of the variables. The ones that follow will go into the signatures of
+the literals.
 
-@<전처리 매개변수를 받고...@>=
+@<Get the parameters and synchronize the random number generator@>=
 par = s.SimplifyParams
 if par.Cutoff < 0 || par.MaxRounds < 0 {
-	return Unknown, errors.New("sat: 전처리 매개변수가 범위를 벗어났다")
+	return Unknown, errors.New("sat: preprocessing parameter out of range")
 }
 vars, clauses, cells = uint32(s.NumVars()), uint32(s.clauses), uint32(len(s.cells))
 rng = gbflip.New(int64(par.Seed))
@@ -280,87 +306,101 @@ for k = 0; k < 736; k++ {
 }
 pre = &preprocessed{}
 
-@* 자료 구조.
-커누스는 모든 절 정보를 춤추는 링크처럼 네 겹으로 이은 구조에 둔다. 칸마다 절 하나의
-리터럴 하나가 들어 있다. 그 칸은 같은 리터럴의 칸들을 잇는 세로 목록(|up|, |down|)과
-같은 절의 칸들을 잇는 가로 목록(|left|, |right|)에 함께 걸린다. 커누스는 여기에
-64비트 ``서명''을 곁들인다. 리터럴마다 무작위 비트 두 개를 켠 서명을 주고, 절의 서명은
-그 리터럴 서명들의 OR다. 절 $C$가 $C'$에 포함되려면 $C$의 서명이 $C'$의 서명에
-포함되어야 하므로, 포섭을 따지기 전에 대부분의 경우를 비트 연산 한 번으로 걸러 낸다.
+@* Data structures.
+Knuth keeps all of the clause information in a quadruply linked structure like that
+of dancing links. Each cell represents one literal of one clause. It belongs to a
+vertical list (|up| and |down|) of all cells for the same literal, as well as to a
+horizontal list (|left| and |right|) of all cells for the same clause. In addition
+there are 64-bit ``signatures.'' Each literal gets a signature in which two random
+bits are set, and the signature of a clause is the {\mc OR} of the signatures of its
+literals. If clause $C$ is contained in clause~$C'$, the signature of $C$ must be
+contained in the signature of~$C'$; hence a single bitwise operation takes care
+of most cases, before we ever have to test for subsumption.
 
-|mem[0]|과 |mem[1]|은 특별한 쓰임이 있다. |mem[2]|부터 |mem[2n+1]|까지는 리터럴
-목록의 머리이고, 그다음 $m$칸은 절 목록의 머리다. 나머지는 절의 칸이거나 빈칸이다.
-머리 칸에서는 필드의 뜻이 달라진다.
+The first two cells, |mem[0]| and |mem[1]|, are reserved for special purposes. Cells
+|mem[2]| through \hbox{|mem[2n+1]|} are the heads of the literal lists, when there are $n$
+variables, and the next $m$ cells are the heads of the clause lists, when there are
+$m$ clauses. All the others either contain elements of clauses or are currently
+unused. The fields of a list head have different meanings:
+
 $$\vbox{\halign{\quad#\hfil&\quad#\hfil&\quad#\hfil\cr
-&리터럴 머리 $l$&절 머리 $c$\cr
-|lit|&그 리터럴이 든 절의 수 |occurs(l)|&마지막으로 온전히 쓴 때 |clstime(c)|\cr
-|cls|&가장 최근에 새 절에 든 때 |littime(l)|&절의 크기 |size(c)|\cr
-|sig|&리터럴의 서명 |litsig(l)|&절의 서명 |clssig(c)|\cr}}$$
-원본은 32비트 필드 둘과 64비트 필드 하나를 공용체로 겹쳐 두지만, 한 칸에서 둘을 함께
-쓰는 일은 없으므로 \GO/에서는 필드를 따로 둔다. 칸은 원본보다 8바이트 크지만
-|Bytes| 통계는 원본의 크기로 센다.
+&head of literal $l$&head of clause $c$\cr
+|lit|&how many clauses contain |l|? |occurs(l)|&most recent full exploitation, |clstime(c)|\cr
+|cls|&most recent time in a new clause, |littime(l)|&how many literals in |c|? |size(c)|\cr
+|sig|&signature of the literal, |litsig(l)|&signature of the clause, |clssig(c)|\cr}}$$
+In the original, a 64-bit field shares its space with two of the 32-bit fields, by means
+of a union, since no cell needs both at once. In \GO/ I've made them separate. So our cells are eight
+bytes larger than the original ones, but the statistic |Bytes| is computed with the
+original sizes.
 
-@<자료 구조@>=
+@<Global declarations@>=
 type simpCell struct {
-	lit, cls              uint32 // 리터럴과 절 (머리에서는 표 참고)
-	up, down, left, right uint32 // 세로와 가로의 이웃
-	sig                   uint64 // 머리의 서명
+	lit, cls              uint32 // literal and clause (see the table, for heads)
+	up, down, left, right uint32 // vertical and horizontal neighbors
+	sig                   uint64 // signature, in a head
 }
 
-@ 변수마다 두는 것. |status|가 0이 아니면 할 일 더미에 올라 있거나 이미 없어진
-변수다. |stable|은 최근의 변환에 끼지 않았다는 표시다.
+@ And here's what we keep for each variable. If its |status| is nonzero, the variable is
+either on the to-do stack or already gone. It's |stable| if it hasn't been involved in
+recent transformations.
 
-@<자료 구조@>=
+A clause needs more elbow room too. Clause~|c| is on the strengthened stack if and only
+if its |link| is nonzero.
+
+@<Global declarations@>=
 type simpVar struct {
-	link   uint32 // 할 일 더미의 다음
-	status uint8  // 지금의 처지
-	stable uint8  // 최근에 건드리지 않았는가
-	blink  uint32 // 소거 후보 바구니의 다음
+	link   uint32 // next on the to-do stack
+	status uint8  // current status
+	stable uint8  // not recently touched?
+	blink  uint32 // next in a bucket of candidates
 }
 
 type simpClause struct {
-	link uint32 // 강화된 절 더미의 다음, 더미에 없으면 0
-	size uint32 // 포섭과 강화를 따질 때 쓰는 자료
+	link uint32 // next on the strengthened stack, or zero if not there
+	size uint32 // data for subsumption and strengthening
 }
 
 const (
-	varNorm     = 0 // 보통
-	elimQuiet   = 1 // 조용히 없앤다
-	elimRes     = 2 // 분해로 소거했다
-	forcedTrue  = 3 // 참으로 박는다
-	forcedFalse = 4 // 거짓으로 박는다
-	sentinel    = 1 // 강화된 절 더미의 바닥
+	varNorm     = 0 // normal
+	elimQuiet   = 1 // eliminated quietly
+	elimRes     = 2 // eliminated by resolution
+	forcedTrue  = 3 // forced to be true
+	forcedFalse = 4 // forced to be false
+	sentinel    = 1 // bottom of the strengthened stack
 )
 
-@ @<|Simplify|의 지역 변수@>=
+@ @<Local variables of |Simplify|@>=
 var (
 	mem                    []simpCell
-	memMax                 uint64 // |mem|의 칸 수
-	litHeadTop, clsHeadTop uint32 // 리터럴 머리와 절 머리가 끝나는 곳
-	xcells                 uint32 // 한 번이라도 쓴 칸 수
-	avail                  uint32 // 빈칸 더미의 꼭대기
-	toDo                   uint32 // 할 일 더미의 꼭대기
-	strengthened           uint32 // 강화된 절 더미의 꼭대기
+	memMax                 uint64 // number of cells in |mem|
+	litHeadTop, clsHeadTop uint32 // where the literal heads and the clause heads end
+	xcells                 uint32 // how many cells have ever been used?
+	avail                  uint32 // top of the stack of free cells
+	toDo                   uint32 // top of the to-do stack
+	strengthened           uint32 // top of the strengthened stack
 	vmem                   []simpVar
-	lmem                   []uint64     // 리터럴마다 소거에 쓰는 도장
-	cmem                   []simpClause // 절마다, 첨자는 절 번호에서 |litHeadTop|을 뺀 것
+	lmem                   []uint64     // for each literal, a stamp used in elimination
+	cmem                   []simpClause // for each clause; subtract |litHeadTop| to get the index
 	varsGone, clausesGone  uint32
-	round                  uint32 // 소거를 되풀이한 횟수, 원본의 |time|
+	round                  uint32 // the current round of elimination (the original's |time|)
 	bucket                 []uint32
 )
 
-@* 진짜 자료 구조 짓기.
-@<전처리의 자료 구조를 짓는다@>=
-@<주 배열들을 마련한다@>
-@<임시 칸들을 |mem|으로 옮긴다@>
-@<변수들의 처지를 지운다@>
-@<칸들의 연결을 마저 짓는다@>
-@<보조 배열들을 마련한다@>
+@* Initializing the real data structures.
+We're ready now to convert the temporary tables into the form that we want.
 
-@ 칸이 몇 개나 필요할지는 미리 알 수 없다. 절이 줄어드는 사이에 절의 크기는 지수적으로
-커질 수 있기 때문이다. 원본은 입력 칸 수의 두 배와 |MemMax| 가운데 큰 것을 잡는다.
+@<Set up the main data structures@>=
+@<Allocate the main arrays@>
+@<Copy all the temporary cells to the |mem| array in proper format@>
+@<Clear the status of every variable@>
+@<Finish building the cell data structures@>
+@<Allocate the subsidiary arrays@>
 
-@<주 배열들을...@>=
+@ There seems to be no good way to predict how many cells we'll need, because the size of
+clauses can grow exponentially as the number of clauses shrinks. The original allows
+for twice the number of cells in the input, or for |MemMax|, whichever is larger.
+
+@<Allocate the main arrays@>=
 litHeadTop = vars + vars + 2
 clsHeadTop = litHeadTop + clauses
 xcells = clsHeadTop + cells + 1
@@ -375,10 +415,10 @@ mem = make([]simpCell, memMax)
 bytes = memMax*24 + uint64(vars+1)*24
 vmem = make([]simpVar, vars+1)
 
-@ 임시 칸들을 되감는다. 절 |c|의 칸들은 절 머리 |c+litHeadTop-1|에 속하고, 리터럴
-목록마다 맨 위에 끼워진다.
+@ We unwind the temporary cells. The cells of clause |c| belong to the clause head
+|c+litHeadTop-1|, and each is inserted at the top of its literal list.
 
-@<임시 칸들을 |mem|으로...@>=
+@<Copy all the temporary cells to the |mem| array in proper format@>=
 for l = 2; l < litHeadTop; l++ {
 	mems++; mem[l].down = l
 }
@@ -398,32 +438,35 @@ for c, j = clauses, clsHeadTop; c != 0; c-- {
 	mems++; mem[cc].left = cc
 }
 if j != clsHeadTop+cells {
-	panic("sat: 이럴 수는 없다 (cells)")
+	panic("sat: this can't happen (cells)")
 }
 
-@ 원본은 여기서 이름을 옮기며 mem을 하나, 처지를 지우며 하나 센다.
+@ At this point the original charges one mem for copying a name, and another for clearing
+the status.
 
-@<변수들의 처지를...@>=
+@<Clear the status of every variable@>=
 for c = vars; c != 0; c-- {
 	mems += 2; vmem[c].stable = 0; vmem[c].status = varNorm
 }
 
-@ 리터럴 목록을 차례로 훑으며 |up| 연결을 짓고 칸들을 절의 가로 목록에 끼운다. 리터럴을
-작은 것부터 훑으므로, 끼우고 나면 절마다 리터럴이 왼쪽에서 오른쪽으로 커지는 차례로
-늘어선다. 이 차례는 포섭을 따지거나 분해할 때 크게 도움이 된다.
+@ Now we go through the literal lists, setting the |up| links and inserting the cells into
+the horizontal lists of their clauses. Since we process the literal lists in order,
+each clause is automatically sorted, with its literals appearing in increasing order
+from left to right. That fact will help us significantly when we test for subsumption
+or compute resolvents.
 
-@<칸들의 연결을...@>=
+@<Finish building the cell data structures@>=
 for l = 2; l < litHeadTop; l++ {
-	@<리터럴 |l|의 |up| 연결과 그 칸들의 |left| 연결을 짓는다@>
+	@<Set the |up| links for |l| and the |left| links of its cells@>
 }
 for c = l; c < clsHeadTop; c++ {
-	@<절 |c|의 |right| 연결과 서명과 크기를 짓는다@>
+	@<Set the |right| links for |c|, and its signature and size@>
 }
 
-@ 원본의 |for| 머리에서 되풀이할 때마다 세는 mem은 \GO/의 |for| 뒷문장에서 |mems|를
-함께 늘려 센다.
+@ When the head of a |for| loop in the original charges a mem on every iteration, we increase
+|mems| in the post statement of \GO/'s |for|.
 
-@<리터럴 |l|의 |up| 연결...@>=
+@<Set the |up| links for |l| and the |left| links of its cells@>=
 for j, k, sz = l, mem[l].down, 0; k >= litHeadTop; mems, j, k = mems+1, k, mem[k].down {
 	mems++; mem[k].up = j
 	mems++; c = mem[k].cls
@@ -431,21 +474,22 @@ for j, k, sz = l, mem[l].down, 0; k >= litHeadTop; mems, j, k = mems+1, k, mem[k
 	sz++
 }
 if k != l {
-	panic("sat: 이럴 수는 없다 (lit init)")
+	panic("sat: this can't happen (lit init)")
 }
 mems++; mem[l].lit = sz; mem[l].cls = 0
 mems++; mem[l].up = j
 if sz == 0 {
 	w = l
-	@<리터럴 |w|가 이미 정해지지 않았으면 거짓으로 둔다@>
+	@<Set literal |w| to |false| unless it's already set@>
 } else {
-	@<|l|의 서명을 만든다@>
+	@<Set |litsig(l)|@>
 }
 
-@ 커누스는 실험해 보니 비트를 하나보다 둘 켜는 편이 거의 늘 나았다고 적었다. 난수
-31비트를 얻는 데 mem 넷을 센다.
+@ Two bits are set in each signature, because Knuth's experiments showed that this policy
+was almost always better than to use a single bit. He assumes that it costs four mems
+to generate 31 new random bits.
 
-@<|l|의 서명을...@>=
+@<Set |litsig(l)|@>=
 if rbits < 0x40 {
 	mems += 4; rbits = uint32(rng.Next()) | 1<<30
 }
@@ -457,7 +501,7 @@ if rbits < 0x40 {
 mems++; mem[l].sig |= 1 << (rbits & 0x3f)
 rbits >>= 6
 
-@ @<절 |c|의 |right| 연결과...@>=
+@ @<Set the |right| links for |c|, and its signature and size@>=
 bits = 0
 for j, k, sz = c, mem[c].left, 0; k >= clsHeadTop; mems, j, k = mems+1, k, mem[k].left {
 	mems++; mem[k].right = j
@@ -466,18 +510,19 @@ for j, k, sz = c, mem[c].left, 0; k >= clsHeadTop; mems, j, k = mems+1, k, mem[k
 	sz++
 }
 if k != c {
-	panic("sat: 이럴 수는 없다 (cls init)")
+	panic("sat: this can't happen (cls init)")
 }
 mems++; mem[c].cls = sz; mem[c].lit = 0
 mems += 2; mem[c].sig = bits; mem[c].right = j
 if sz <= 1 {
-	@<리터럴 |w|를 참으로 박는다@>
+	@<Force literal |w| to be true@>
 }
 
-@ 단위 절이 생겼다. 그 리터럴 |w|의 변수는 아직 없어지지 않았다고 가정한다. 할 일
-더미에 올린 뒤에도 변수를 건드릴 수 있으므로 아직 |stable|이라 할 수는 없다.
+@ A unit clause has arisen, with |w| as its only literal. We assume that the variable of |w|
+hasn't already been eliminated. A variable might be touched after it has been put on the
+to-do stack; thus we can't call it |stable| yet, even though its value won't change.
 
-@<리터럴 |w|를 참으로 박는다@>=
+@<Force literal |w| to be true@>=
 kv = w >> 1
 mems++
 if w&1 != 0 {
@@ -494,12 +539,14 @@ if w&1 != 0 {
 	}
 }
 
-@ 이번에는 값을 강제하는 것이 아니다. |w|가 처음부터 어느 절에도 없었거나 마지막으로
-나오던 절이 사라졌다. $\bar w$마저 이미 모두 사라졌다면(그 변수는 벌써 할 일 더미에
-올라 |w|가 참으로 박힐 참이다) 조용히 없애기만 하면 된다. 그 변수는 참이든 거짓이든
-상관없다.
+@ This time we aren't {\it forcing\/} a value: Either |w| wasn't present in any of the
+original clauses, or its final occurrence has disappeared. It's possible that all
+occurrences of $\bar w$ have already disappeared too; then the variable is already
+on the to-do stack, and its |status| says that |w| has been made true. In that case we
+just change the status to |elimQuiet|, because the variable needn't be set either true
+or false.
 
-@<리터럴 |w|가 이미 정해지지...@>=
+@<Set literal |w| to |false| unless it's already set@>=
 kv = w >> 1
 mems++
 if vmem[kv].status == varNorm {
@@ -514,9 +561,10 @@ if vmem[kv].status == varNorm {
 	mems++; vmem[kv].status = elimQuiet; vmem[kv].stable = 1
 }
 
-@ 리터럴마다 두는 도장, 절마다 두는 자료, 그리고 소거 후보를 가를 바구니다.
+@ We also need a stamp for every literal, some data for every clause, and the buckets that
+will hold candidates for elimination.
 
-@<보조 배열들을...@>=
+@<Allocate the subsidiary arrays@>=
 lmem = make([]uint64, litHeadTop)
 for l = 0; l < litHeadTop; l++ {
 	mems++; lmem[l] = 0
@@ -528,16 +576,18 @@ if par.Buckets < 2 {
 bucket = make([]uint32, par.Buckets+1)
 bytes += uint64(litHeadTop)*8 + uint64(clauses)*8 + uint64(par.Buckets+1)*4
 
-@* 할 일 더미 비우기.
-몸풀기로 가장 기본적인 일부터 한다. 할 일 더미에 오른 변수에 값을 박고, 그 결과로
-뻔히 강제되는 것들을 끝까지 따라간다. 값을 박을 때마다 erp 자료에 ``이 리터럴은
-참이다''(원본의 erp 파일에서는 `\.{l <-0}' 한 줄)를 적는다.
+@* Clearing the to-do stack.
+To warm up, let's take care of the most basic operation, which simply assigns a value
+to each variable on the to-do stack and propagates all the consequences, until
+nothing more is obviously forced. Every time we assign a value we note in the erp
+data that ``this literal is true''; in the erp file of the original, that's a single
+line `\.{l <-0}'.
 
-원본에서 이 블록은 |c|를 새로 선언해 바깥의 |c|를 가린다. 이 블록은 강화된 절 더미를
-비우는 도중에도 불리고, 거기서는 바깥의 |c|가 살아 있어야 한다. 그래서 여기서는
-|cd|를 쓴다.
+In the original, this block declares a new |c|, which hides the |c| outside. The block is
+used also while we're clearing the strengthened stack, where the outer |c| must
+survive. That's why the variable here is |cd|.
 
-@<할 일 더미를 비운다@>=
+@<Clear the to-do stack@>=
 for toDo != 0 {
 	k = toDo
 	mems++; toDo = vmem[k].link
@@ -549,17 +599,17 @@ for toDo != 0 {
 		}
 		pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 		mems++; vmem[k].stable = 1
-		@<|l|이 든 절을 모두 지운다@>
-		@<모든 절에서 $\bar l$을 지운다@>
+		@<Delete all clauses that contain |l|@>
+		@<Delete $\bar l$ from all clauses@>
 	}
 	varsGone++
 }
-@<mem 한도에 이르렀으면 |goto finishUp|@>
+@<If the mem limit has been reached, |goto finishUp|@>
 
-@ 원본은 mem 한도를 여기서만 살핀다. |context|도 여기서 살피되 mem이
-|checkEvery|만큼 늘 때마다 한 번씩만 묻는다.
+@ This is the only place where the original looks at the limit on mems. We look at the
+|context| here too, but only once for every |checkEvery| mems.
 
-@<mem 한도에 이르렀으면...@>=
+@<If the mem limit has been reached, |goto finishUp|@>=
 if mems > par.Timeout {
 	err = ErrTimeout
 	goto finishUp
@@ -572,14 +622,15 @@ if mems >= nextCheck {
 	}
 }
 
-@ @<|Simplify|의 지역 변수@>=
+@ @<Local variables of |Simplify|@>=
 var nextCheck uint64 = checkEvery
 
-@ $\bar l$을 지우고 나서 절이 리터럴 하나만 남으면 그 리터럴을 박는다. 줄어든 절은
-다른 절을 포섭하거나 강화할 새 기회가 생기므로 강화된 절 더미에 올린다. 칸을 빈칸
-더미에 돌려줄 때 |down| 연결은 건드리지 않으므로 목록을 계속 따라갈 수 있다.
+@ If only one literal of a clause remains after $\bar l$ has been deleted, we force that
+literal. A clause that has become shorter has new opportunities to subsume or strengthen
+others, so we put it on the strengthened stack. When we give a cell back to the stack of
+free cells, its |down| link stays unchanged; so we can continue to follow the list.
 
-@<모든 절에서 $\bar l$을...@>=
+@<Delete $\bar l$ from all clauses@>=
 for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 	mems++; cd = mem[ll].cls
 	mems++; p, q = mem[ll].left, mem[ll].right
@@ -594,65 +645,69 @@ for mems, ll = mems+1, mem[l^1].down; ll >= litHeadTop; mems, ll = mems+1, mem[l
 		} else {
 			w = mem[p].lit
 		}
-		@<리터럴 |w|를 참으로...@>
+		@<Force literal |w| to be true@>
 	}
-	@<절 |cd|의 서명을 다시 셈한다@>
-	@<절 |cd|를 강화된 절 더미에 올린다@>
+	@<Recompute |clssig(cd)|@>
+	@<Put clause |cd| on the strengthened stack@>
 }
 
-@ @<절 |cd|의 서명을...@>=
+@ @<Recompute |clssig(cd)|@>=
 bits2 = 0
 for mems, t2 = mems+1, mem[cd].right; t2 >= clsHeadTop; mems, t2 = mems+1, mem[t2].right {
 	mems += 2; bits2 |= mem[mem[t2].lit].sig
 }
 mems++; mem[cd].sig = bits2
 
-@ @<절 |cd|를 강화된...@>=
+@ @<Put clause |cd| on the strengthened stack@>=
 mems++
 if cmem[cd-litHeadTop].link == 0 {
 	mems++; cmem[cd-litHeadTop].link = strengthened; strengthened = cd
 }
 
-@ |l|이 든 절은 만족되었으니 통째로 지운다. 그 절의 다른 리터럴들은 목록에서 빼고
-``건드렸다''고 표시한다. 어떤 리터럴이 마지막 절을 잃으면 순수 리터럴이 된 것이다.
+@ The clauses that contain |l| are satisfied, so we delete them entirely. Their other
+literals are removed from their lists, and the variables of those literals are
+``touched.'' A literal that has lost its last clause leaves us with a pure literal.
 
-@<|l|이 든 절을 모두...@>=
+@<Delete all clauses that contain |l|@>=
 for mems, ll = mems+1, mem[l].down; ll >= litHeadTop; mems, ll = mems+1, mem[ll].down {
 	mems++; cd = mem[ll].cls
 	for mems, p = mems+1, mem[cd].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 		if p != ll {
 			mems++; w = mem[p].lit
-			@<칸 |p|를 그 리터럴의 세로 목록에서 빼고 |w|가 사라졌는지 본다@>
+			@<Detach cell |p| from its vertical list, and see if |w| has disappeared@>
 		}
 	}
 	mems++; mem[mem[cd].right].left = avail; avail = mem[cd].left
 	mems++; mem[cd].cls = 0; clausesGone++
 }
 
-@ 칸들을 한꺼번에 빈칸 더미에 돌려줄 때 원본의 |free_cells(k,kk)|는 가로 목록의
-|left| 연결을 그대로 더미의 연결로 쓴다. 가장 오른쪽 칸 |k|의 |left|만 옛 더미에
-이으면 |kk|부터 |k|까지가 한 줄로 더미에 얹힌다.
+@ When a whole row of cells becomes free, the original's |free_cells(k,kk)| uses the |left|
+links of the horizontal list just as they are, for the links of the stack. We need only
+link the rightmost cell, |k|, to the former top of the stack; then all cells from |kk|
+to |k| have been put on the stack in a single stroke.
 
-변수를 ``건드리는'' 것은 |stable|을 지워 소거 후보로 되살리는 일이다.
+To ``touch'' a variable is to clear its |stable| bit, thus making it once more a
+candidate for elimination.
 
-@<칸 |p|를 그 리터럴의 세로...@>=
+@<Detach cell |p| from its vertical list, and see if |w| has disappeared@>=
 mems++; q, r = mem[p].up, mem[p].down
 mems += 2; mem[q].down = r; mem[r].up = q
 mems++; vmem[w>>1].stable = 0
 mems += 2; mem[w].lit--
 if mem[w].lit == 0 {
-	@<리터럴 |w|가 이미 정해지지...@>
+	@<Set literal |w| to |false| unless it's already set@>
 }
 
-@* 포섭.
-Biere가 제안한 알고리즘을 쓰면 주어진 절 $C$에 포섭되는 절을 모두 찾아 지우기 쉽다.
-$C$의 리터럴 $l$ 하나를 골라, $l$이 든 절 $C'$를 모두 훑는다. $C$가 $C'$에 포함되지
-않는 경우는 대부분 크기와 서명만 보고 곧바로 걸러진다. $l$로는 가장 적은 절에 든
-리터럴을 고른다.
+@* Subsumption testing.
+It's fairly easy to find (and remove) all clauses that are subsumed by a given clause~$C$,
+using an algorithm proposed by Armin Biere: We choose a literal $l\in C$, then run
+through all clauses~$C'$ that contain~$l$. Most of the cases in which $C$ is not a
+subset of~$C'$ can be ruled out quickly by looking at the sizes and signatures of $C$
+and~$C'$. Naturally we seek a literal $l$ that appears in the fewest clauses.
 @^Biere, Armin@>
 
-@<절 |c|에 포섭되는 절을 지운다@>=
-@<|c|에서 가장 드문 리터럴 |l|을 고른다@>
+@<Remove clauses subsumed by |c|@>=
+@<Choose a literal $l\in c$ on which to branch@>
 mems += 3; sz, bits, v = mem[c].cls, mem[c].sig, mem[c].left
 for mems, pp = mems+1, mem[l].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp].down {
 	mems++; cc = mem[pp].cls
@@ -668,15 +723,15 @@ for mems, pp = mems+1, mem[l].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp]
 	if mem[cc].cls < sz {
 		continue
 	}
-	@<|c|가 |cc|에 포함되면 |l<=ll|로 만든다@>
+	@<If |c| is contained in |cc|, make |l<=ll|@>
 	if l > ll {
 		subFalse++
 	} else {
-		@<포섭된 절 |cc|를 지운다@>
+		@<Remove the subsumed clause |cc|@>
 	}
 }
 
-@ @<|c|에서 가장 드문...@>=
+@ @<Choose a literal $l\in c$ on which to branch@>=
 mems += 3; p = mem[c].right; l = mem[p].lit; k = mem[l].lit
 for mems, p = mems+1, mem[p].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 	mems++; ll = mem[p].lit
@@ -686,14 +741,15 @@ for mems, p = mems+1, mem[p].right; p >= clsHeadTop; mems, p = mems+1, mem[p].ri
 	}
 }
 
-@ 두 절 모두 리터럴이 커지는 차례로 늘어서 있으므로 오른쪽 끝에서부터 나란히 걸으면
-된다. 끝나면 |l<ll|이거나 |l>ll|이다. 앞의 것이 포함된다는 뜻이다.
+@ The literals of both clauses appear in increasing order, so we can walk through them
+side by side, starting at the right. The algorithm ends with either |l<ll| or |l>ll|;
+the former means that |c| is contained in |cc|.
 
-@<|c|가 |cc|에 포함되면 |l<=ll|로...@>=
+@<If |c| is contained in |cc|, make |l<=ll|@>=
 mems++; q, qq = v, mem[cc].left
 for {
 	mems += 2; l, ll = mem[q].lit, mem[qq].lit
-	@<|l|을 만날 때까지 |cc| 쪽을 왼쪽으로 옮긴다@>
+	@<Move left in |cc| until |ll<=l|@>
 	if l > ll {
 		break
 	}
@@ -709,7 +765,7 @@ for {
 	}
 }
 
-@ @<|l|을 만날 때까지...@>=
+@ @<Move left in |cc| until |ll<=l|@>=
 for l < ll {
 	mems++; qq = mem[qq].left
 	if qq < clsHeadTop {
@@ -719,36 +775,38 @@ for l < ll {
 	}
 }
 
-@ @<포섭된 절 |cc|를...@>=
+@ @<Remove the subsumed clause |cc|@>=
 subTotal++
 for mems, p = mems+1, mem[cc].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 	mems++; w = mem[p].lit
-	@<칸 |p|를 그 리터럴의 세로...@>
+	@<Detach cell |p| from its vertical list, and see if |w| has disappeared@>
 }
 mems++; mem[mem[cc].right].left = avail; avail = mem[cc].left
 mems++; mem[cc].cls = 0; clausesGone++
 
-@ 원본에서는 칸을 세로 목록에서 빼기 전에 리터럴을 읽는다. 앞의 절과 차례가 반대지만
-세는 mem은 같다.
+@ At this point the original detaches a cell before looking at its literal, while we look at
+the literal first. (That's the order in which the original deletes the clauses
+containing |l|.) The mems are the same either way.
 
-@<|Simplify|의 지역 변수@>=
+@<Local variables of |Simplify|@>=
 var (
 	subTotal, strTotal                     uint32
 	subTries, subFalse, strTries, strFalse uint64
 )
 
-@* 강화.
-비슷한 알고리즘으로, 주어진 절 $C$와 분해하면 {\it 짧아지는\/} 절 $C'$를 찾는다. $C$의
-리터럴 $u$를 $\bar u$로 바꾸었을 때 $C$가 $C'$를 포섭한다면 $C'$에서 $\bar u$를 뗄
-수 있다. E\'en과 Biere의 기법이다. 원본의 앞 알고리즘에서 |l|이라 부르던 것을 여기서는
-|u|라 부른다.
+@* Strengthening.
+A similar algorithm can be used to find clauses $C'$ that become {\it shorter\/} when
+they're resolved with a given clause~$C$. This happens when $C$ contains a literal~$u$
+such that $C$ would subsume~$C'$ if $u$ were changed to $\bar u$ in~$C$; then we can
+remove $\bar u$ from~$C'$. The technique is due to E\'en and Biere. The literal called
+|l| in the previous algorithm is called |u| here.
 
-@<절 |c|로 강화할 수 있는 절을 강화한다@>=
+@<Strengthen clauses that |c| can improve@>=
 mems += 3; sz, bits, v = mem[c].cls, mem[c].sig, mem[c].left
 for mems, vv = mems+1, v; vv >= clsHeadTop; mems, vv = mems+1, mem[vv].left {
 	mems++; u = mem[vv].lit
 	if specialcase != 0 {
-		@<특별한 조건에 맞지 않으면 |u|를 버린다@>
+		@<Reject |u| unless it fills special conditions@>
 	}
 	mems++; ubits = bits &^ mem[u].sig
 	for mems, pp = mems+1, mem[u^1].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp].down {
@@ -762,23 +820,23 @@ for mems, vv = mems+1, v; vv >= clsHeadTop; mems, vv = mems+1, mem[vv].left {
 		if mem[cc].cls < sz {
 			continue
 		}
-		@<|u|를 빼면 |c|가 |cc|에 포함될 때 |l<=ll|로 만든다@>
+		@<If |c| is contained in |cc|, except for~|u|, make |l<=ll|@>
 		if l > ll {
 			strFalse++
 		} else {
-			@<|cc|에서 $\bar u$를 뗀다@>
+			@<Remove $\bar u$ from |cc|@>
 		}
 	}
 }
 
-@ @<|u|를 빼면 |c|가...@>=
+@ @<If |c| is contained in |cc|, except for~|u|, make |l<=ll|@>=
 mems++; q, qq = v, mem[cc].left
 for {
 	mems += 2; l, ll = mem[q].lit, mem[qq].lit
 	if l == u {
 		l ^= 1
 	}
-	@<|l|을 만날 때까지...@>
+	@<Move left in |cc| until |ll<=l|@>
 	if l > ll {
 		break
 	}
@@ -794,10 +852,11 @@ for {
 	}
 }
 
-@ $\bar u$의 칸을 찾아 두 목록에서 빼고, 그 앞뒤의 리터럴로 서명을 다시 셈한다. 원본은
-찾아가는 동안 지나는 리터럴을 모두 건드린다.
+@ We look for the cell of $\bar u$ and remove it from both of its lists, recomputing the
+signature from the literals on either side of it. The original touches all the literals
+that it meets along the way.
 
-@<|cc|에서 $\bar u$를...@>=
+@<Remove $\bar u$ from |cc|@>=
 ccbits = 0
 strTotal++
 for mems, p = mems+1, mem[cc].right; ; mems, p = mems+1, mem[p].right {
@@ -810,117 +869,122 @@ for mems, p = mems+1, mem[cc].right; ; mems, p = mems+1, mem[p].right {
 }
 mems += 2; mem[w].lit--
 if mem[w].lit == 0 {
-	@<리터럴 |w|가 이미 정해지지...@>
+	@<Set literal |w| to |false| unless it's already set@>
 }
-@<칸 |p|를 두 목록에서 빼고 빈칸 더미에 돌려준다@>
+@<Detach cell |p| from both of its lists and free it@>
 for p = q; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
 	mems++; q = mem[p].lit
 	mems++; vmem[q>>1].stable = 0
 	mems++; ccbits |= mem[q].sig
 }
 mems++; mem[cc].sig = ccbits
-@<|cc|의 크기를 줄인다@>
+@<Decrease |size(cc)|@>
 mems++
 if cmem[cc-litHeadTop].link == 0 {
 	mems++; cmem[cc-litHeadTop].link = strengthened; strengthened = cc
 }
 
-@ 여기서 나올 때 |q|는 |p|의 오른쪽 이웃이다.
+@ After this step, |q| is the right neighbor of |p|.
 
-@<칸 |p|를 두 목록에서...@>=
+@<Detach cell |p| from both of its lists and free it@>=
 mems++; q, w = mem[p].up, mem[p].down
 mems += 2; mem[q].down = w; mem[w].up = q
 mems++; q, w = mem[p].right, mem[p].left
 mems += 2; mem[q].left = w; mem[w].right = q
 mems++; mem[p].left = avail; avail = p
 
-@ |cc|가 여기서 비는 일은 없다. 그러려면 |c|가 단위 절이어야 하는데, 단위 절은 이런
-복잡한 길 대신 할 일 더미로 다룬다.
+@ Clause |cc| shouldn't become empty at this point. For that could happen only if clause |c|
+had been a unit clause; and we don't use unit clauses for strengthening in such a
+baroque way, since the to-do stack handles them much more simply.
 
-@<|cc|의 크기를 줄인다@>=
+@<Decrease |size(cc)|@>=
 mems += 2; mem[cc].cls--
 if mem[cc].cls <= 1 {
 	if mem[cc].cls == 0 {
-		panic("sat: 이럴 수는 없다 (strengthening)")
+		panic("sat: this can't happen (strengthening)")
 	}
 	mems += 2; w = mem[mem[cc].right].lit
-	@<리터럴 |w|를 참으로...@>
+	@<Force literal |w| to be true@>
 }
 
-@* 강화된 절 더미 비우기.
-절이 짧아질 때마다 다른 절을 포섭하거나 강화할 새 기회가 생긴다. 그런 기회는 모두
-곧바로 잡는다.
+@* Clearing the strengthened stack.
+Whenever a clause gets shorter, it has new opportunities to subsume and/or strengthen
+other clauses. So we eagerly exploit all such opportunities.
 
-원본에서는 이 블록도 |c|를 새로 선언한다. 이 블록을 부르는 곳 가운데 하나(새 절들로
-포섭과 강화를 한 바퀴 도는 곳)는 바깥의 |c|를 반복 변수로 쓰고 있으므로, 들어올 때
-|c|를 |csave|에 두었다가 나갈 때 되돌린다. 이 블록은 제 안에서 다시 불리지 않으므로
-그것으로 넉넉하다.
+In the original, this block too declares a new |c|. One of the places that use the
+block, namely the round of subsumption and strengthening on the new clauses, has an
+outer |c| that controls a loop; so we save |c| in |csave| when we enter, and restore it
+when we leave. That's enough, because the block is never used inside itself.
 
-@<강화된 절 더미를 비운다@>=
+@<Clear the strengthened stack@>=
 csave = c
-@<할 일 더미를 비운다@>
+@<Clear the to-do stack@>
 for strengthened != sentinel {
 	c = strengthened
 	mems++; strengthened = cmem[c-litHeadTop].link
 	mems++
 	if mem[c].cls != 0 {
 		mems++; cmem[c-litHeadTop].link = 0
-		@<절 |c|에 포섭되는 절을...@>
-		@<할 일 더미를 비운다@>
-		@<아직 |c|가 남았으면 강화에 쓴다@>
+		@<Remove clauses subsumed by |c|@>
+		@<Clear the to-do stack@>
+		@<If |c| is still present, strengthen with it@>
 	}
 }
 c = csave
 
-@ @<아직 |c|가 남았으면...@>=
+@ @<If |c| is still present, strengthen with it@>=
 mems++
 if mem[c].cls != 0 {
 	specialcase = 0
-	@<절 |c|로 강화할 수 있는...@>
-	@<할 일 더미를 비운다@>
+	@<Strengthen clauses that |c| can improve@>
+	@<Clear the to-do stack@>
 	mems++; mem[c].lit = round
 	mems++; cmem[c-litHeadTop].size = 0
 }
 
-@* 변수 소거.
-만족 가능성은 본디 $\exists x\,\exists y\,f(x,y)$를 따지는 일이다. $x$는 변수 하나이고
-$y$는 나머지 변수들이다. $f$를 $\bigl(x\lor\alpha(y)\bigr)\land\bigl(\bar
-x\lor\beta(y)\bigr)\land\gamma(y)$로 적으면 $\exists x\,f(x,y)=f(0,y)\lor f(1,y)$이므로
-$x$를 없앤 문제 $\exists y\,\bigl(\alpha(y)\lor\beta(y)\bigr)\land\gamma(y)$를 얻는다.
-곧 $x$나 $\bar x$가 든 절을 모두 $\alpha\lor\beta$의 절들로 바꾸면 된다.
-$\alpha=\alpha_1\land\cdots\land\alpha_a$이고 $\beta=\beta_1\land\cdots\land\beta_b$이면 그
-절들은 분해 결과 $\alpha_i\lor\beta_j$들이다.
+@* Variable elimination.
+The satisfiability problem is essentially the evaluation of the predicate $\exists
+x\,\exists y\,f(x,y)$, where $x$ is a variable and $y$ is a vector of other variables. If we
+write $f(x,y)=\bigl(x\lor\alpha(y)\bigr)\land\bigl(\bar
+x\lor\beta(y)\bigr)\land\gamma(y)$, then $\exists x\,f(x,y)=f(0,y)\lor f(1,y)$; so we can
+eliminate~$x$ and get the $x$-free problem $\exists
+y\,\bigl(\alpha(y)\lor\beta(y)\bigr)\land\gamma(y)$. In other words, we can replace all of
+the clauses that contain $x$ or~$\bar x$ by the clauses of $\alpha\lor\beta$. And if
+$\alpha=\alpha_1\land\cdots\land\alpha_a$ and $\beta=\beta_1\land\cdots\land\beta_b$, those
+clauses are the resolvents $\alpha_i\lor\beta_j$.
 
-코드로는 |l|이 든 절 |c|와 $\bar l$이 든 절 |cc|의 분해를 셈한다. 결과가 늘 참(어떤
-$y$와 $\bar y$를 함께 품음)이면 |p|를 0으로 둔다. 아니면 분해 결과의 칸들이
-|p|, \dots, |left(left(1))|, |left(1)|이 된다. 이 칸들은 |left|로만 잠정적으로 이어
-두고 아직 큰 구조에 넣지 않는다.
+Codewise, we want to compute the resolvent of a clause |c| that contains |l| with a clause
+|cc| that contains $\bar l$. This step sets |p| to zero if the resolvent is a
+tautology (containing both $y$ and $\bar y$ for some $y$). Otherwise the cells of
+the resolvent will be |p|,~\dots,~|left(left(1))|,~|left(1)|. These cells are linked
+together tentatively via their |left| links, thus not yet incorporated into the main
+data structures.
 
-@<|c|와 |cc|를 |l|에 대해 분해한다@>=
+@<Resolve |c| and |cc| with respect to |l|@>=
 p = 1
 mems += 2; v = mem[c].left; u = mem[v].lit
 mems += 2; vv = mem[cc].left; uu = mem[vv].lit
 for u+uu != 0 {
 	if u == uu {
-		@<|u|를 옮겨 적는다@>
-		@<|v|를 왼쪽으로 옮긴다@>
-		@<|vv|를 왼쪽으로 옮긴다@>
+		@<Copy |u|@>
+		@<Move |v| left@>
+		@<Move |vv| left@>
 	} else if u == uu^1 {
 		if u != l {
-			@<늘 참인 분해 결과를 버리고 |break|@>
+			@<Return a tautology@>
 		}
-		@<|v|를 왼쪽으로 옮긴다@>
-		@<|vv|를 왼쪽으로 옮긴다@>
+		@<Move |v| left@>
+		@<Move |vv| left@>
 	} else if u > uu {
-		@<|u|를 옮겨 적는다@>
-		@<|v|를 왼쪽으로 옮긴다@>
+		@<Copy |u|@>
+		@<Move |v| left@>
 	} else {
-		@<|uu|를 옮겨 적는다@>
-		@<|vv|를 왼쪽으로 옮긴다@>
+		@<Copy |uu|@>
+		@<Move |vv| left@>
 	}
 }
 
-@ @<|v|를 왼쪽으로...@>=
+@ @<Move |v| left@>=
 mems++; v = mem[v].left
 if v < clsHeadTop {
 	u = 0
@@ -928,7 +992,7 @@ if v < clsHeadTop {
 	mems++; u = mem[v].lit
 }
 
-@ @<|vv|를 왼쪽으로...@>=
+@ @<Move |vv| left@>=
 mems++; vv = mem[vv].left
 if vv < clsHeadTop {
 	uu = 0
@@ -936,20 +1000,21 @@ if vv < clsHeadTop {
 	mems++; uu = mem[vv].lit
 }
 
-@ 새 칸은 빈칸 더미에서 꺼내고, 더미가 비었으면 아직 쓰지 않은 칸을 쓴다. 그것마저
-없으면 원본은 끝나 버리고, 패키지는 |ErrMemory|를 돌려준다.
+@ A new cell comes from the stack of free cells, or, if that stack is empty, from the cells
+that have never been used. If there are no such cells either, the original gives up,
+and the package returns |ErrMemory|.
 
-@<|u|를 옮겨...@>=
+@<Copy |u|@>=
 q = p
-@<새 칸 |p|를 얻는다@>
+@<Get a new cell |p|@>
 mems += 2; mem[q].left = p; mem[p].lit = u
 
-@ @<|uu|를 옮겨...@>=
+@ @<Copy |uu|@>=
 q = p
-@<새 칸 |p|를 얻는다@>
+@<Get a new cell |p|@>
 mems += 2; mem[q].left = p; mem[p].lit = uu
 
-@ @<새 칸 |p|를...@>=
+@ @<Get a new cell |p|@>=
 if avail != 0 {
 	p = avail
 	mems++; avail = mem[p].left
@@ -962,45 +1027,51 @@ if avail != 0 {
 	xcells++
 }
 
-@ @<늘 참인 분해 결과를...@>=
+@ @<Return a tautology@>=
 if p != 1 {
 	mems += 2; mem[p].left = avail; avail = mem[1].left
 }
 p = 0
 break
 
-@ E\'en과 Biere는 $x$가 다른 변수들에 의해 온전히 정해질 때 크게 줄일 수 있다는 것을
-알아챘다. 절들을 $\alpha=\alpha^{(0)}\lor\alpha^{(1)}$, $\beta=\beta^{(0)}\lor\beta^{(1)}$로
-가르되 $\alpha^{(0)}=\lnot\beta^{(0)}$이 되게 할 수 있으면, 곧 $x=\beta^{(0)}$가 함수적으로
-정해지면, 같은 빛깔끼리의 분해 결과 $\alpha^{(0)}\land\beta^{(0)}$과
-$\alpha^{(1)}\land\beta^{(1)}$은 셈할 필요가 없다. 다른 빛깔끼리의 분해 결과가 그것들을
-함의하기 때문이다.
+@ E\'en and Biere noticed that important simplifications are possible when $x$ is fully
+determined by other variables. Suppose we can partition the clauses
+$\alpha=\alpha^{(0)}\land\alpha^{(1)}$ and $\beta=\beta^{(0)}\land\beta^{(1)}$ in such a way
+that $\alpha^{(0)}=\lnot\beta^{(0)}$, in which case $x=\beta^{(0)}$ is functionally
+dependent on the other variables. Then we need not compute the resolvents
+$\alpha^{(0)}\lor\beta^{(0)}$ or $\alpha^{(1)}\lor\beta^{(1)}$, because the resolvents of
+``oppositely colored'' $\alpha$'s and $\beta$'s imply all of the ``same colored''
+ones. (The \.{SAT12} document has $\lor$ and $\land$ the other way around in these
+formulas. I've written them so that they agree with the preceding discussion, where
+$\alpha$ and~$\beta$ are conjunctions of clauses.)
 
-이 프로그램은 $\alpha^{(0)}$가 단위 절 $l_1\land\cdots\land l_k$이고 $\beta^{(0)}$가 절 하나
-$\bar l_1\lor\cdots\lor\bar l_k$인 간단한 경우, 곧 AND, OR, NAND, NOR 종속만 찾는다.
-찾으면 |beta0|를 절 $\bar x\lor\bar l_1\lor\cdots\lor\bar l_k$로 두고 $\bar l_i$마다
-|lmem|에 새 도장 |stamp|를 찍는다. 못 찾으면 |beta0|는 0이다.
+This program recognizes only the simple cases in which $\alpha^{(0)}$ consists of unit
+clauses $l_1\land\cdots\land l_k$ and $\beta^{(0)}$ is a single clause $\bar
+l_1\lor\cdots\lor\bar l_k$; thus it detects a functional dependency that's {\mc AND},
+{\mc OR}, {\mc NAND}, or {\mc NOR}. When it finds one, it sets |beta0| to the clause $\bar
+x\lor\bar l_1\lor\cdots\lor\bar l_k$, and stores a new |stamp| in |lmem| for each~$l_i$.
+Otherwise it sets |beta0| to zero.
 
-@<간단한 함수적 종속이 있으면 $\alpha$와 $\beta$를 가른다@>=
+@<Partition the $\alpha$'s and $\beta$'s if a simple functional dependency is found@>=
 stbits = 0; beta0 = 0; stamp++
 ll = l ^ 1
-@<|l|과 함께 이진 절에 든 리터럴에 모두 도장을 찍는다@>
+@<Stamp all literals that appear with |l| in binary clauses@>
 if stbits != 0 {
 	mems++; stbits |= mem[ll].sig
 	for mems, p = mems+1, mem[ll].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 		mems++; c = mem[p].cls
 		mems++
 		if mem[c].sig&^stbits == 0 {
-			@<|c|의 다른 리터럴의 부정에 모두 도장이 있으면 |beta0=c|로 두고 |break|@>
+			@<If the complements of all other literals in |c| are stamped, set |beta0=c| and |break|@>
 		}
 	}
 }
 if beta0 != 0 {
 	stamp++
-	@<절 |beta0|의 리터럴들에 도장을 찍는다@>
+	@<Stamp the literals of clause |beta0|@>
 }
 
-@ @<|l|과 함께 이진 절에...@>=
+@ @<Stamp all literals that appear with |l| in binary clauses@>=
 for mems, p = mems+1, mem[l].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 	mems += 2
 	if mem[mem[p].cls].cls == 2 {
@@ -1013,7 +1084,7 @@ for mems, p = mems+1, mem[l].down; p >= litHeadTop; mems, p = mems+1, mem[p].dow
 	}
 }
 
-@ @<|c|의 다른 리터럴의...@>=
+@ @<If the complements of all other literals in |c| are stamped, set |beta0=c| and |break|@>=
 for mems, q = mems+1, mem[p].left; q != p; mems, q = mems+1, mem[q].left {
 	if q < clsHeadTop {
 		continue
@@ -1028,9 +1099,9 @@ if q == p {
 	break
 }
 
-@ @<절 |beta0|의 리터럴들에...@>=
+@ @<Stamp the literals of clause |beta0|@>=
 if mem[p].cls != beta0 || mem[p].lit != ll {
-	panic("sat: 이럴 수는 없다 (partitioning)")
+	panic("sat: this can't happen (partitioning)")
 }
 for mems, q = mems+1, mem[p].left; q != p; mems, q = mems+1, mem[q].left {
 	if q < clsHeadTop {
@@ -1039,25 +1110,28 @@ for mems, q = mems+1, mem[p].left; q != p; mems, q = mems+1, mem[q].left {
 	mems += 2; lmem[mem[q].lit^1] = stamp
 }
 
-@ @<|Simplify|의 지역 변수@>=
+@ @<Local variables of |Simplify|@>=
 var (
-	stamp        uint64 // 한 번에 하나뿐인 도장
-	beta0        uint32 // 좋은 가르기의 $\beta^{(0)}$ 절
-	alpha0       bool   // |c|가 $\alpha^{(0)}$에 드는가
-	lastNew      uint32 // 마지막으로 만든 분해 결과의 첫 칸
-	alf, bet     uint32 // $\alpha_i$와 $\beta_j$를 훑는 칸
-	clausesSaved int    // |x|를 없애면 줄어드는 절의 수
+	stamp        uint64 // a time stamp for unique identification
+	beta0        uint32 // a clause that defines $\beta^{(0)}$ in a good partition
+	alpha0       bool   // is |c| part of $\alpha^{(0)}$?
+	lastNew      uint32 // the beginning of the last new resolvent
+	alf, bet     uint32 // cells that run through the $\alpha_i$ and $\beta_j$
+	clausesSaved int    // eliminating |x| saves at most this many clauses
 	elimTries    uint64
 	funcTotal    uint64
 )
 
-@ 이제 변수 |x|를 없앨 만한지 따지는 곳이다. |x|와 $\bar x$가 모두 |Cutoff|보다 많은 절에
-나오면 따지지도 않는다. 없애면 절이 거의 틀림없이 늘 것이기 때문이다.
+@ Now comes the place where we test whether the elimination of variable~|x| is desirable. If
+both |x| and $\bar x$ occur in more than |Cutoff| clauses, we don't attempt to do anything,
+because we assume that the elimination of |x| will almost surely add more clauses than it
+removes.
 
-분해 결과들은 |left|로 이은 줄들이고, 줄끼리는 |down|으로 |down(0)|부터 |lastNew|까지
-이어 둔다. 결과가 줄일 절의 수보다 많아지면 모두 버린다.
+The resolvents are formed as singly linked lists via |left| links, and they're linked
+together via |down| links, starting at |down(0)| and ending at |lastNew|. If there turn
+out to be more of them than the clauses they would replace, we discard them all.
 
-@<|x|를 없앨 분해 결과를 만들거나 |goto elimDone|@>=
+@<Either generate the clauses to eliminate variable |x|, or |goto elimDone|@>=
 l = x + x
 mems += 2; clausesSaved = int(mem[l].lit + mem[l+1].lit)
 if mem[l].lit > uint32(par.Cutoff) && mem[l+1].lit > uint32(par.Cutoff) {
@@ -1067,43 +1141,44 @@ if uint64(mem[l].lit)*uint64(mem[l+1].lit) > uint64(mem[l].lit+mem[l+1].lit)+par
 	goto elimDone
 }
 elimTries++
-@<간단한 함수적 종속이...@>
+@<Partition the $\alpha$'s and $\beta$'s if a simple functional dependency is found@>
 if beta0 == 0 {
 	l++
-	@<간단한 함수적 종속이...@>
+	@<Partition the $\alpha$'s and $\beta$'s if a simple functional dependency is found@>
 }
 if beta0 != 0 {
 	funcTotal++
 }
 lastNew = 0
-@<같은 빛깔이 아닌 $\alpha_i$와 $\beta_j$를 모두 분해한다@>
+@<Resolve every $\alpha_i$ with every $\beta_j$ of opposite color@>
 mems++; mem[lastNew].down = 0
 
-@ 원본은 새 분해 결과의 첫 칸에 진단용으로 |c|와 |cc|를 적어 둔다. mem을 세지 않고
-어디서도 읽지 않으므로 옮기지 않았다.
+@ The original stores |c| and |cc| in the first cell of each new resolvent, for diagnostic
+purposes. It charges no mems for that, and the data affects nothing but diagnostic
+output, so I've left it out.
 
-@<같은 빛깔이 아닌...@>=
+@<Resolve every $\alpha_i$ with every $\beta_j$ of opposite color@>=
 for mems, alf = mems+1, mem[l].down; alf >= litHeadTop; mems, alf = mems+1, mem[alf].down {
 	mems++; c = mem[alf].cls
-	@<|c|가 $\alpha^{(0)}$에 드는지 정한다@>
+	@<Decide whether |c| belongs to $\alpha^{(0)}$ or $\alpha^{(1)}$@>
 	for mems, bet = mems+1, mem[ll].down; bet >= litHeadTop; mems, bet = mems+1, mem[bet].down {
 		mems++; cc = mem[bet].cls
 		if cc == beta0 && alpha0 || cc != beta0 && !alpha0 {
 			continue
 		}
-		@<|c|와 |cc|를 |l|에 대해...@>
+		@<Resolve |c| and |cc| with respect to |l|@>
 		if p != 0 {
 			mems++; mem[p].left = 0
 			mems += 2; mem[lastNew].down = mem[1].left
 			mems++; lastNew = mem[1].left; mem[lastNew].right = p
 			if clausesSaved--; clausesSaved < 0 {
-				@<새 분해 결과를 버리고 |goto elimDone|@>
+				@<Discard the new resolvents and |goto elimDone|@>
 			}
 		}
 	}
 }
 
-@ @<|c|가 $\alpha^{(0)}$에...@>=
+@ @<Decide whether |c| belongs to $\alpha^{(0)}$ or $\alpha^{(1)}$@>=
 if beta0 == 0 {
 	alpha0 = true
 } else {
@@ -1121,9 +1196,9 @@ if beta0 == 0 {
 	}
 }
 
-@ 아쉽게도 분해 결과가 바꿀 절보다 많아졌다.
+@ Too bad: We found more resolvents than the clauses they would replace.
 
-@<새 분해 결과를 버리고...@>=
+@<Discard the new resolvents and |goto elimDone|@>=
 for mems, p = mems+1, mem[0].down; ; mems, p = mems+1, mem[p].down {
 	mems += 2; mem[mem[p].right].left = avail; avail = p
 	if p == lastNew {
@@ -1132,20 +1207,22 @@ for mems, p = mems+1, mem[0].down; ; mems, p = mems+1, mem[p].down {
 }
 goto elimDone
 
-@ 한 바퀴의 소거. 먼저 후보들을 차수(두 부호가 나오는 절 수의 합)에 따라 바구니에 담고,
-차수가 작은 바구니부터 꺼내 따진다. 최근에 건드리지 않은 변수는 볼 필요가 없다.
+@ Here's one round of elimination. First we put the candidates into buckets according to
+their degree, which is the total number of clauses in which the variable occurs with
+either sign; then we try them, beginning with the buckets of small degree. There's no
+need to look at variables that haven't been touched recently.
 
-@<변수들을 없애 본다@>=
-@<소거 후보를 바구니에 담는다@>
+@<Try to eliminate variables@>=
+@<Place candidates for elimination into buckets@>
 for b = 2; b <= uint32(par.Buckets); b++ {
 	mems++
 	if bucket[b] != 0 {
 		for x = bucket[b]; x != 0; mems, x = mems+1, vmem[x].blink {
 			mems++
 			if vmem[x].stable == 0 {
-				@<|x|를 없앨 분해 결과를...@>
-				@<|x|를 없애고 그 절들을 분해 결과로 바꾼다@>
-				@<강화된 절 더미를 비운다@>
+				@<Either generate the clauses to eliminate variable |x|, or |goto elimDone|@>
+				@<Eliminate variable |x|, replacing its clauses by the new resolvents@>
+				@<Clear the strengthened stack@>
 			elimDone:
 				mems++; vmem[x].stable = 1
 			}
@@ -1153,7 +1230,7 @@ for b = 2; b <= uint32(par.Buckets); b++ {
 	}
 }
 
-@ @<소거 후보를 바구니에...@>=
+@ @<Place candidates for elimination into buckets@>=
 for b = 2; b <= uint32(par.Buckets); b++ {
 	mems++; bucket[b] = 0
 }
@@ -1163,7 +1240,7 @@ for x = vars; x != 0; x-- {
 		continue
 	}
 	if vmem[x].status != varNorm {
-		panic("sat: 이럴 수는 없다 (touched and eliminated)")
+		panic("sat: this can't happen (touched and eliminated)")
 	}
 	l = x + x
 	mems += 2; p, q = mem[l].lit, mem[l+1].lit
@@ -1182,28 +1259,30 @@ reject:
 	mems++; vmem[x].stable = 1
 }
 
-@ 옛 칸들은 새 칸을 모두 끼운 {\it 뒤에야\/} 치운다. 그러지 않으면 순수 리터럴이 아닌데
-순수 리터럴로 잘못 볼 수 있다. 하지만 옛 칸들을 옛 절 머리에서 떼어 두는 것은 괜찮다.
+@ We can't remove the old cells until {\it after\/} inserting the new ones, because we don't
+want false claims of pure literals. But we {\it can\/} safely detach those cells from the
+old clause heads.
 
-@<|x|를 없애고 그 절들을...@>=
-@<erp에 |x|를 없앤 기록을 적는다@>
+@<Eliminate variable |x|, replacing its clauses by the new resolvents@>=
+@<Update the erp data for the elimination of |x|@>
 mems += 2; mem[lastNew].down = 0; lastNew = mem[0].down
 v = x + x
-@<|v|의 절들을 새 분해 결과로 바꾼다@>
+@<Replace the clauses of |v| by new resolvents@>
 v++
-@<|v|의 절들을 새 분해 결과로 바꾼다@>
-@<|v|가 든 절의 칸들을 치운다@>
+@<Replace the clauses of |v| by new resolvents@>
+@<Recycle the cells of clauses that involve |v|@>
 v--
-@<|v|가 든 절의 칸들을 치운다@>
+@<Recycle the cells of clauses that involve |v|@>
 mems++; vmem[x].status = elimRes; varsGone++
 clausesGone += uint32(clausesSaved)
 
-@ 함수적 종속을 찾았으면 ``$l$은 절 $\beta^{(0)}\setminus\bar l$이 만족될 때 참이다''를
-적는다. 아니면 두 부호 가운데 적게 나오는 리터럴 $v$를 골라 ``$\bar v$는 $v$가 든 절들이
-$v$ 없이 모두 만족될 때 참이다''를 적는다. $v$가 든 절이 하나라도 $v$ 없이 만족되지
-않으면 $v$가 참이어야 하기 때문이다.
+@ If a functional dependency was found, we record that ``$l$ is true if the clause
+$\beta^{(0)}$ is satisfied.'' Otherwise we choose $v$, the literal of~$x$ that
+occurs less often, and record that ``$\bar v$ is true if all the clauses containing $v$ are
+satisfied without~$v$.'' For if any one of those clauses isn't satisfied without~$v$,
+then $v$ has to be true.
 
-@<erp에 |x|를 없앤 기록을...@>=
+@<Update the erp data for the elimination of |x|@>=
 if beta0 != 0 {
 	pre.erp = append(pre.erp, erpCell{Lit(l), erpDef})
 	flag := uint8(erpFirst)
@@ -1215,10 +1294,10 @@ if beta0 != 0 {
 		}
 	}
 } else {
-	@<적게 나오는 리터럴 |v|의 절들을 erp에 적는다@>
+	@<Put the clauses of the rarer literal, |v|, into the erp data@>
 }
 
-@ @<적게 나오는 리터럴 |v|의...@>=
+@ @<Put the clauses of the rarer literal, |v|, into the erp data@>=
 mems++; k, v = mem[l].lit, l
 mems++
 if k > mem[ll].lit {
@@ -1235,17 +1314,17 @@ for mems, p = mems+1, mem[v].down; p >= litHeadTop; mems, p = mems+1, mem[p].dow
 	}
 }
 
-@ 절 |c|를 머리에서 떼어 내고 그 자리에 새 분해 결과를 앉힌다. 분해 결과가 떨어지면
-남은 옛 절 자리는 비운다.
+@ We detach clause |c| from its head, and put a new resolvent in its place. If we've run out
+of resolvents, the place becomes vacant.
 
-@<|v|의 절들을 새...@>=
+@<Replace the clauses of |v| by new resolvents@>=
 for mems, p = mems+1, mem[v].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 	mems++; c = mem[p].cls
 	mems++; q, r = mem[c].right, mem[c].left
 	mems += 2; mem[q].left = r; mem[r].right = q
 	if lastNew != 0 {
 		mems++; pp = mem[lastNew].down
-		@<|lastNew|를 절 자리 |c|에 앉힌다@>
+		@<Install |lastNew| into position |c|@>
 		mems++; cmem[c-litHeadTop].size = 1
 		mems++; lastNew = pp
 	} else {
@@ -1253,10 +1332,11 @@ for mems, p = mems+1, mem[v].down; p >= litHeadTop; mems, p = mems+1, mem[p].dow
 	}
 }
 
-@ 분해 결과의 칸들은 |left|로 이어져 있다. 칸마다 리터럴 목록의 맨 아래에 끼우고
-|right| 연결과 서명과 크기를 짓는다. 크기가 1이면 단위 절이다.
+@ The cells of a resolvent are linked via |left|. We insert each of them at the bottom of its
+literal list, and construct the |right| links, the signature, and the size. If the size
+is~1, we have a unit clause.
 
-@<|lastNew|를 절 자리...@>=
+@<Install |lastNew| into position |c|@>=
 for q, r, sz, bits = lastNew, c, 0, 0; q != 0; mems, r, q = mems+1, q, mem[q].left {
 	mems++; u = mem[q].lit
 	mems += 2; mem[u].lit++
@@ -1272,13 +1352,14 @@ mems += 2; mem[c].cls = sz; mem[c].sig = bits
 mems += 2; mem[c].left = lastNew; mem[c].right = r; mem[r].left = c
 if sz == 1 {
 	mems++; w = mem[r].lit
-	@<리터럴 |w|를 참으로...@>
+	@<Force literal |w| to be true@>
 }
 
-@ 분해한 절들에 든 리터럴은 옛 절을 치울 때 모두 건드린다. 이 리터럴들이 이번 바퀴에
-새 절에 들었다는 표시(|littime|)도 여기서 남긴다.
+@ Every literal that appears in a new resolvent is touched here, when we recycle the clauses
+that were resolved. This is also where we record, in |littime|, that those literals have
+appeared in new clauses during the current round.
 
-@<|v|가 든 절의 칸들을...@>=
+@<Recycle the cells of clauses that involve |v|@>=
 for mems, p = mems+1, mem[v].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 	for mems, q = mems+1, mem[p].right; q != p; mems, q = mems+1, mem[q].right {
 		mems++; r, w = mem[q].up, mem[q].down
@@ -1287,48 +1368,53 @@ for mems, p = mems+1, mem[v].down; p >= litHeadTop; mems, p = mems+1, mem[p].dow
 		mems++; vmem[w>>1].stable = 0
 		mems += 2; mem[w].lit--; mem[w].cls = round
 		if mem[w].lit == 0 {
-			@<리터럴 |w|가 이미 정해지지...@>
+			@<Set literal |w| to |false| unless it's already set@>
 		}
 	}
 	mems++; mem[mem[p].right].left = avail; avail = p
 }
 
-@* 대단원.
-전처리의 큰 흐름은 짧다. 처음에는 모든 절을 ``강화된'' 것으로 쳐서 더미에 올린다. 모든
-절이 다른 절을 포섭하고 강화할 기회를 한 번씩 얻게 하려는 것이다. 더미를 비운 다음에는
-변수 소거를 한 바퀴씩 되풀이한다. 한 바퀴에 없앤 변수가 없거나 변수가 모두 사라지면
-멈춘다. 바퀴 사이에는 새로 생긴 절들로 포섭과 강화를 한 번 더 한다.
+@* The d\'enouement.
+The overall plan of the preprocessor is short. At the beginning we consider every clause
+to be ``strengthened,'' and put them all on the stack, because we want to exploit the
+ability of each one to subsume and strengthen other clauses. After clearing that stack, we
+perform rounds of variable elimination, until a round eliminates nothing or no
+variables are left. Between rounds we make another pass of subsumption and strengthening,
+with the clauses that have just been created.
 
-@<더는 바뀌지 않을 때까지...@>=
-@<모든 절을 강화된 절 더미에 올린다@>
-@<강화된 절 더미를 비운다@>
+@<Preprocess until everything is stable@>=
+@<Put all clauses into the strengthened stack@>
+@<Clear the strengthened stack@>
 for round = 1; round <= uint32(par.MaxRounds); round++ {
 	progress = varsGone
-	@<변수들을 없애 본다@>
+	@<Try to eliminate variables@>
 	if progress == varsGone || varsGone == vars {
 		break
 	}
-	@<새 절들로 포섭과 강화를 한 바퀴 돈다@>
+	@<Do a round of subsumption/strengthening on the new clauses@>
 }
 round = min(round, uint32(par.MaxRounds))
 
-@ @<모든 절을 강화된...@>=
+@ @<Put all clauses into the strengthened stack@>=
 mems++; cmem[0].link = sentinel; cmem[0].size = 0
 for c = litHeadTop + 1; c < clsHeadTop; c++ {
 	mems++; cmem[c-litHeadTop].link = c - 1; cmem[c-litHeadTop].size = 0
 }
 strengthened = c - 1
 
-@ 강화된 절은 이미 온전히 쓰였다. 하지만 다른 옛 절들도 지난 바퀴의 소거가 만든 새 절을
-포섭할 수 있다. 그러려면 그 옛 절의 리터럴이 모두 새 절에 한 번은 나와야 한다. 새 절을
-강화할 수도 있다.
+@ Clauses that have been strengthened have also been fully exploited at this point. But the
+other existing clauses might subsume a new clause that was generated by the last round of
+elimination, if all of their literals appear in at least one new clause. They might also
+strengthen a new clause.
 
-여기서 절 |c|의 |size| 자료(원본의 |newsize|)는 |c|가 새 절이면 1, 아니면 0이다. 그리고
-리터럴 |l|은 이번 바퀴의 새 절에 나왔으면 |littime(l)|가 |round|다. 그런 리터럴마다, 그
-리터럴이 든 절의 |newsize|에 4를 더하고 그 부정이 든 절의 |newsize|에 2를 OR한다.
-그러면 옛 절이 쓸 만한지 빠르게 가늠할 수 있다. 없어진 변수는 건너뛴다.
+The |size| field of |c| in |cmem| (called |newsize| in the original) is 1 at this point if
+|c| is new, otherwise it's~0. Also, literal |l| has appeared in a new clause of the current
+round if and only if |littime(l)| equals |round|. We run through all such literals, adding
+4 to the |newsize| of each clause they're in, and {\mc OR}ing 2 into the |newsize| of each
+clause that their complement is in. The resulting values will help us to decide quickly
+whether an existing clause can be exploited. Eliminated variables are bypassed.
 
-@<새 절들로 포섭과 강화를...@>=
+@<Do a round of subsumption/strengthening on the new clauses@>=
 for l = 2; l < litHeadTop; l++ {
 	if l&1 == 0 {
 		mems++
@@ -1339,20 +1425,20 @@ for l = 2; l < litHeadTop; l++ {
 	}
 	mems++
 	if mem[l].cls == round {
-		@<|l|의 절들의 |newsize|를 고친다@>
+		@<Update |newsize| info for |l|'s clauses@>
 	}
 }
 for c = litHeadTop; c < clsHeadTop; c++ {
 	mems++
 	if mem[c].cls != 0 {
 		if mem[c].lit < round {
-			@<최근에 쓰지 않은 절 |c|로 포섭과 강화를 해 본다@>
+			@<Try to exploit clause |c|, which hasn't been used recently@>
 		}
 		mems++; cmem[c-litHeadTop].size = 0
 	}
 }
 
-@ @<|l|의 절들의 |newsize|를...@>=
+@ @<Update |newsize| info for |l|'s clauses@>=
 for mems, p = mems+1, mem[l].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 	mems++; c = mem[p].cls
 	mems += 2; cmem[c-litHeadTop].size += 4
@@ -1362,26 +1448,29 @@ for mems, p = mems+1, mem[l^1].down; p >= litHeadTop; mems, p = mems+1, mem[p].d
 	mems += 2; cmem[c-litHeadTop].size |= 2
 }
 
-@ 절의 리터럴이 모두 새 절에 나왔으면(|newsize|의 4의 몫이 크기와 같으면) 포섭을 해 본다.
+@ If all the literals of a clause have appeared in new clauses (that is, if
+$\lfloor|newsize|/4\rfloor$ equals the size), we try subsumption.
 
-@<최근에 쓰지 않은 절 |c|로...@>=
+@<Try to exploit clause |c|, which hasn't been used recently@>=
 mems++
 if mem[c].cls == cmem[c-litHeadTop].size>>2 {
-	@<절 |c|에 포섭되는 절을...@>
-	@<강화된 절 더미를 비운다@>
+	@<Remove clauses subsumed by |c|@>
+	@<Clear the strengthened stack@>
 } else if cmem[c-litHeadTop].size&1 != 0 {
-	panic("sat: 이럴 수는 없다 (new clause not all new)")
+	panic("sat: this can't happen (new clause not all new)")
 }
 if cmem[c-litHeadTop].size&3 != 0 {
-	@<어쩌면 |c|로 강화해 본다@>
+	@<Maybe try to strengthen with |c|@>
 }
 
-@ 새 절이면 제한 없이 강화에 쓴다. 옛 절이면, 리터럴 하나만 빼고 모두 새 절에 나왔을
-때만 쓰고 그 하나를 |u|로 삼는다. 원본은 |size(c)-1|을 부호 없는 수로 셈한다. |c|가
-그새 사라져 크기가 0이면 이것이 매우 큰 수가 되어 |specialcase|가 $-1$이 된다.
-부호 없는 |uint32| 산술이 그 동작을 그대로 옮긴다.
+@ A new clause is used for strengthening without restriction. An old clause is used only when
+all but at most one of its literals have appeared in new clauses; if there's an
+exception, it has to play the role of |u|. The original computes |size(c)-1| with
+unsigned numbers. So if |c| has disappeared in the meantime, and its size is zero, the
+result is a huge number, and |specialcase| becomes $-1$. Unsigned |uint32| arithmetic
+gives us the same behavior.
 
-@<어쩌면 |c|로 강화해...@>=
+@<Maybe try to strengthen with |c|@>=
 switch {
 case cmem[c-litHeadTop].size&1 != 0:
 	specialcase = 0
@@ -1391,14 +1480,14 @@ default:
 	specialcase = 1
 }
 if specialcase >= 0 {
-	@<절 |c|로 강화할 수 있는...@>
-	@<강화된 절 더미를 비운다@>
+	@<Strengthen clauses that |c| can improve@>
+	@<Clear the strengthened stack@>
 }
 
-@ $\bar u$가 새 절에 나오지 않았거나, |c|의 다른 리터럴이 모두 새 절에 나오지 않았으면
-|u|를 버린다.
+@ We reject |u| if $\bar u$ hasn't appeared in a new clause, or if some other literal of |c|
+hasn't.
 
-@<특별한 조건에 맞지...@>=
+@<Reject |u| unless it fills special conditions@>=
 mems++
 if mem[u^1].cls != round {
 	continue
@@ -1412,9 +1501,10 @@ if cmem[c-litHeadTop].size>>2 != t2 {
 	continue
 }
 
-@ 줄인 절을 적어 둔다. 원본은 여기서 표준 출력에 찍는데, 찍으면서 mem을 센다.
+@ Here we record the simplified clauses. The original prints them on the standard output at
+this point, and it counts mems while doing so.
 
-@<줄인 절을 적어...@>=
+@<Output the simplified clauses@>=
 for c = litHeadTop; c < clsHeadTop; c++ {
 	mems++
 	if mem[c].cls != 0 {
@@ -1428,18 +1518,18 @@ for c = litHeadTop; c < clsHeadTop; c++ {
 switch {
 case varsGone == vars:
 	if clausesGone != clauses {
-		panic("sat: 이럴 수는 없다 (vars gone but not clauses)")
+		panic("sat: this can't happen (vars gone but not clauses)")
 	}
 	status = Sat
 case clausesGone == clauses:
-	panic("sat: 이럴 수는 없다 (clauses gone but not vars)")
+	panic("sat: this can't happen (clauses gone but not vars)")
 default:
 	status = Unknown
 }
 
-@ |mem| 칸이 모자라 멈췄으면 반쯤 된 결과는 버린다.
+@ If we stopped because there weren't enough |mem| cells, we discard the half-finished result.
 
-@<전처리 결과와 통계를...@>=
+@<Record the results and the statistics@>=
 if err == ErrMemory {
 	status = Unknown
 } else {
@@ -1451,13 +1541,15 @@ s.simpStats = SimplifyStats{IMems: imems, Mems: mems, Bytes: bytes, Cells: xcell
 	Vars: vars, VarsGone: varsGone, ClausesGone: clausesGone, Rounds: round,
 	Unsat: status == Unsat}
 
-@* 줄인 절 풀기와 되돌리기.
-|Simplify| 뒤에 |Solve|를 부르면 \.{cdcl.gw}의 |Solve|가 곧바로 이 문으로 넘어온다.
-줄인 절로 솔버를 새로 지어 풀고, 해가 나오면 erp 자료로 원래 변수 모두의 값을 채운다.
-파일 경계를 넘어 부르므로 이름 있는 절 대신 문으로 두었다. 가정 리터럴은 받지 않는다.
-전처리가 없앤 변수에 가정을 걸면 erp 자료로는 답할 길이 없기 때문이다.
+@* Solving the simplified clauses and undoing the simplification.
+When |Solve| is called after |Simplify|, the |Solve| of \.{cdcl.gw} immediately turns the
+job over to the following function. We build a new solver for the simplified clauses, and
+solve them; if there's a solution, the erp data give us the values of all the original
+variables. This has to be a function, not a named section, because it's called from another
+file. It takes no assumption literals: The erp data can't tell us what to do with an
+assumption about a variable that the preprocessor has eliminated.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) solvePreprocessed(ctx context.Context) (Status, error) {
 	pre := s.pre
 	s.model, s.truth, s.stats = nil, nil, Stats{}
@@ -1466,18 +1558,19 @@ func (s *Solver) solvePreprocessed(ctx context.Context) (Status, error) {
 	}
 	var sol []Lit
 	if len(pre.cells) > 0 {
-		@<줄인 절로 솔버 |red|를 짓는다@>
-		@<|red|를 풀고 해를 원래 변수로 옮긴다@>
+		@<Build a solver |red| for the simplified clauses@>
+		@<Solve |red|, and translate its solution to the original variables@>
 	}
-	@<erp를 거꾸로 되짚어 해를 채운다@>
+	@<Use the erp data to compute the rest of the solution@>
 	return Sat, nil
 }
 
-@ 원본 파이프라인에서 \.{SAT13}은 줄인 절을 글자로 읽으므로, 변수 번호가 줄인 절에 처음
-나온 차례로 새로 매겨진다. 그 차례를 따라야 mem 수가 같다. |renum|은 원래 변수 번호에서
-새 번호로, |old|는 그 거꾸로 간다.
+@ In the original pipeline, \.{SAT13} reads the simplified clauses as text; so the variables
+are renumbered, in the order of their first appearance in those clauses. We must follow the
+same order if we want the same mems. The array |renum| takes us from an original number to a
+new one, and |old| takes us back.
 
-@<줄인 절로 솔버 |red|를...@>=
+@<Build a solver |red| for the simplified clauses@>=
 red := New()
 red.Params = s.Params
 renum, old := make([]int, s.NumVars()+1), []int{0}
@@ -1488,11 +1581,11 @@ for i, l := range pre.cells {
 		clause = clause[:0]
 	}
 	l &^= firstLit
-	@<리터럴 |l|을 새 번호로 옮겨 |clause|에 보탠다@>
+	@<Renumber literal |l| and append it to |clause|@>
 }
 red.AddClause(clause...)
 
-@ @<리터럴 |l|을 새 번호로...@>=
+@ @<Renumber literal |l| and append it to |clause|@>=
 if renum[l.Var()] == 0 {
 	renum[l.Var()] = red.NewVar().Var()
 	old = append(old, l.Var())
@@ -1503,7 +1596,7 @@ if l.IsNeg() {
 }
 clause = append(clause, nl)
 
-@ @<|red|를 풀고...@>=
+@ @<Solve |red|, and translate its solution to the original variables@>=
 st, err := red.Solve(ctx)
 s.stats = red.stats
 if st != Sat {
@@ -1517,31 +1610,35 @@ for _, l := range red.model {
 	sol = append(sol, ol)
 }
 
-@ \.{SAT12-ERP}을 따라 한다. 리터럴마다 참(1), 거짓($-1$), 모름(0)을 적는 표 |val|을
-두고, 먼저 받은 해를 적는다. 원본은 해를 임시 칸에 넣었다가 되감으며 읽으므로 해가
-{\it 거꾸로\/} 적힌다. |Model|의 차례를 원본의 출력과 맞추려고 여기서도 거꾸로 적는다.
+@ Here we follow \.{SAT12-ERP}. The table |val| tells whether each literal is true~(1),
+false~($-1$), or unknown~(0), and we begin by entering the solution that we were given.
+The original puts that solution into temporary cells, and unwinds them when it reads
+them; hence the solution gets echoed {\it backwards}. We run through it backwards too, so
+that the order of |Model| will agree with the original's output.
 
-@<erp를 거꾸로...@>=
+@<Use the erp data to compute the rest of the solution@>=
 val := make([]int8, 2*s.NumVars()+2)
 model := make([]Lit, 0, s.NumVars())
 for i := len(sol) - 1; i >= 0; i-- {
 	model = append(model, sol[i])
 	val[sol[i]], val[sol[i]^1] = 1, -1
 }
-@<erp 칸들을 거꾸로 되짚는다@>
+@<Run through the erp cells backwards@>
 s.model = model
 s.truth = make([]bool, s.NumVars()+1)
 for _, l := range model {
 	s.truth[l.Var()] = !l.IsNeg()
 }
 
-@ erp 자료를 뒤에서부터 절 하나씩 읽는다. 절마다 참인 리터럴이 있는지(|vv|) 보고, 한
-무리의 절이 모두 만족되는지(|v|)를 모은다. 절에 값을 모르는 리터럴이 있으면 멋대로 그
-리터럴을 참으로 둔다. 무리의 머리, 곧 값을 정할 리터럴에 이르면 |v|가 그 값이다. 그
-리터럴은 뒤에 오는 절들에 쓰인 변수들보다 나중에 없어졌으므로, 뒤에서부터 읽으면 쓸 값이
-늘 먼저 정해져 있다.
+@ The erp data are read from the end, one clause at a time. For each clause we determine
+whether any of its literals is true~(|vv|), and we accumulate the {\mc AND} of the clauses in
+a group~(|v|). If the value of some literal in a clause is unknown, we arbitrarily make that
+literal true. When we come back to the head of the group, which is the literal to be
+defined, |v| is its value. The clauses of a group involve only variables that were still
+present when the head of the group was eliminated. All such variables that were eliminated
+later have been defined by the time we get there, because we're reading backwards.
 
-@<erp 칸들을 거꾸로...@>=
+@<Run through the erp cells backwards@>=
 v := true
 for i := len(pre.erp); i > 0; {
 	vv := false
@@ -1552,15 +1649,15 @@ for i := len(pre.erp); i > 0; {
 		if e.flag == erpDef {
 			break
 		}
-		@<칸 |e|의 리터럴을 절 평가에 보탠다@>
+		@<Use the literal of cell |e| to evaluate the current clause@>
 		if e.flag == erpFirst {
 			break
 		}
 	}
-	@<절을 마쳤으면 |v|에 반영하고, 머리면 값을 정한다@>
+	@<Update |v| at the end of a clause; define a literal at the head of a group@>
 }
 
-@ @<칸 |e|의 리터럴을...@>=
+@ @<Use the literal of cell |e| to evaluate the current clause@>=
 if val[e.lit] == 0 {
 	model = append(model, e.lit)
 	val[e.lit], val[e.lit^1] = 1, -1
@@ -1569,7 +1666,7 @@ if val[e.lit] == 1 {
 	vv = true
 }
 
-@ @<절을 마쳤으면...@>=
+@ @<Update |v| at the end of a clause; define a literal at the head of a group@>=
 if e.flag != erpDef {
 	v = v && vv
 	continue
@@ -1583,14 +1680,18 @@ if v {
 }
 v = true
 
-@* 원본의 꼴로 적기.
-줄인 절과 erp 자료를 원본이 쓰는 글자 꼴 그대로 적는 문 둘. 원본 파이프라인의 다른
-프로그램에 넘기거나 원본과 견줄 때 쓴다. 전처리하지 않았으면 잘못을 돌려준다.
+@* Output in the original format.
+Two functions write the simplified clauses and the erp data in exactly the same textual
+form as the original. They're useful when we want to pass the results to another program
+of Knuth's pipeline, or to compare them with his. If there has been no preprocessing, they
+return an error.
 
-@<함수들@>=
+|WriteSimplified| writes the clauses, one per line.
+
+@<Functions@>=
 func (s *Solver) WriteSimplified(w io.Writer) error {
 	if s.pre == nil {
-		return errors.New("sat: 전처리한 결과가 없다")
+		return errors.New("sat: there is no result of preprocessing")
 	}
 	var b strings.Builder
 	for i, l := range s.pre.cells {
@@ -1607,23 +1708,24 @@ func (s *Solver) WriteSimplified(w io.Writer) error {
 	return err
 }
 
-@ erp 파일은 무리마다 `리터럴 \.{<-}$k$' 한 줄과 절 $k$줄로 이루어진다.
+@ |WriteERP| writes the erp file. It consists of groups, each of which has the line
+`literal \.{<-}$k$' followed by $k$ lines that contain a clause apiece.
 
-@<함수들@>=
+@<Functions@>=
 func (s *Solver) WriteERP(w io.Writer) error {
 	if s.pre == nil {
-		return errors.New("sat: 전처리한 결과가 없다")
+		return errors.New("sat: there is no result of preprocessing")
 	}
 	var b strings.Builder
 	erp := s.pre.erp
 	for i := 0; i < len(erp); {
-		@<|erp[i]|에서 시작하는 무리 하나를 적는다@>
+		@<Write the group that begins at |erp[i]|@>
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
 }
 
-@ @<|erp[i]|에서 시작하는...@>=
+@ @<Write the group that begins at |erp[i]|@>=
 j, k := i+1, 0
 for ; j < len(erp) && erp[j].flag != erpDef; j++ {
 	if erp[j].flag == erpFirst {
@@ -1643,7 +1745,7 @@ if k > 0 {
 }
 i = j
 
-@* 시험.
+@* Tests.
 @(simplify_test.go@>=
 package sat
 
@@ -1658,17 +1760,20 @@ import (
 	"testing"
 )
 
-@<시험들@>
+@<Tests@>
 
-@<시험에 쓰는 함수들@>
+@<Functions for testing@>
 
-@ 첫째 시험은 \CEE/ 원본과의 대조다. \.{testdata/sat12-runs.golden}의 줄마다 문제 이름,
-선택, 원본의 종료 코드, 작별 인사, 없앤 것의 요약, 줄인 절과 erp 파일의 MD5, 줄인 절을
-\.{SAT13}으로 푼 작별 인사, \.{SAT12-ERP}이 되살린 해의 MD5가 있다. 원본은
-\.{-std=gnu89 -ffp-contract=off}로 컴파일했다. Rivest의 절 여덟 개는 만족할 수 없음이,
-일곱 개는 절이 모두 사라짐이 전처리에서 곧바로 드러난다.
+@ The first test compares us with the \CEE/ original. Each line of
+\.{testdata/sat12-runs.golden} has the name of a problem; the options; the original's exit
+code, its farewell message, and its summary of what was removed; the MD5 hashes of the
+simplified clauses and of the erp file; the farewell message of \.{SAT13} on the
+simplified clauses; and the MD5 hash of the solution restored by \.{SAT12-ERP}. The
+originals were compiled with \.{-std=gnu89 -ffp-contract=off}. Two of the problems are
+settled by the preprocessor alone: Rivest's eight clauses are found to be unsatisfiable,
+and if only seven of them are given, all the clauses disappear.
 
-@<시험들@>=
+@<Tests@>=
 func TestSimplifyGolden(t *testing.T) {
 	for _, f := range goldenRows(t, "sat12-runs.golden") {
 		name := f[0] + " [" + f[1] + "]"
@@ -1679,17 +1784,17 @@ func TestSimplifyGolden(t *testing.T) {
 			}
 		}
 		st, err := s.Simplify(context.Background())
-		@<전처리 결과를 원본과 견준다@>
-		@<줄인 절을 풀어 원본 파이프라인과 견준다@>
+		@<Compare the simplification with the original's@>
+		@<Solve the simplified clauses and compare with the original pipeline@>
 	}
 }
 
-@ 원본이 칸이 모자라 끝났으면 우리도 |ErrMemory|여야 한다.
+@ If the original quit because it had too few cells, we must get |ErrMemory| too.
 
-@<전처리 결과를 원본과...@>=
+@<Compare the simplification with the original's@>=
 if f[2] != "0" {
 	if !errors.Is(err, ErrMemory) {
-		t.Errorf("%s: ErrMemory여야 하는데 %v", name, err)
+		t.Errorf("%s: should be ErrMemory, but got %v", name, err)
 	}
 	continue
 }
@@ -1698,56 +1803,57 @@ if err != nil {
 }
 lines := strings.Split(s.SimplifyStats().String(), "\n")
 if lines[0] != f[4] || lines[1] != f[3] {
-	t.Errorf("%s:\n  %s\n  %s\n인데\n  %s\n  %s\n여야 한다", name, lines[0], lines[1], f[4], f[3])
+	t.Errorf("%s:\n  %s\n  %s\nbut should be\n  %s\n  %s", name, lines[0], lines[1], f[4], f[3])
 }
 var pre, erp strings.Builder
 s.WriteSimplified(&pre)
 s.WriteERP(&erp)
 if md5hex(pre.String()) != f[5] || md5hex(erp.String()) != f[6] {
-	t.Errorf("%s: 줄인 절이나 erp가 원본과 다르다", name)
+	t.Errorf("%s: simplified clauses or erp differ from the original", name)
 }
 
-@ 원본 파이프라인에서 \.{SAT13}을 돌리지 않은 경우(줄인 절이 없는 경우)에는 작별 인사
-칸이 비어 있다.
+@ If \.{SAT13} wasn't run in the original pipeline, because there were no simplified clauses, the
+field for its farewell message is empty.
 
-@<줄인 절을 풀어 원본...@>=
+@<Solve the simplified clauses and compare with the original pipeline@>=
 st2, err := s.Solve(context.Background())
 if err != nil {
 	t.Fatalf("%s: %v", name, err)
 }
 if st == Unsat && st2 != Unsat {
-	t.Errorf("%s: 전처리가 UNSAT인데 풀이가 %v", name, st2)
+	t.Errorf("%s: preprocessing said UNSAT, but solving said %v", name, st2)
 }
 if f[7] != "" {
 	wantLine(t, name, s, f[7])
 }
 if st2 == Sat {
-	@<되살린 해가 원래 절을 만족하고 원본과 같은지 본다@>
+	@<Check that the restored solution satisfies the clauses and agrees with the original@>
 }
 
-@ @<되살린 해가 원래...@>=
+@ @<Check that the restored solution satisfies the clauses and agrees with the original@>=
 var b strings.Builder
 for _, l := range s.Model() {
 	fmt.Fprintf(&b, " %s", s.LitName(l))
 }
 if md5hex(b.String()+"\n") != f[8] {
-	t.Errorf("%s: 되살린 해가 원본과 다르다:%s", name, b.String())
+	t.Errorf("%s: restored solution differs from the original:%s", name, b.String())
 }
 for c := range s.Clauses() {
 	if !s.satisfied(c) {
-		t.Errorf("%s: 되살린 해가 절 %v를 만족하지 않는다", name, c)
+		t.Errorf("%s: restored solution does not satisfy clause %v", name, c)
 		break
 	}
 }
 
-@ 둘째 시험은 커누스의 벤치마크 113개 전부를 기본 매개변수로 전처리해 원본과 견준다.
-\.{queens-100} 하나에만 원본으로 90초가 걸리므로 \.{SATEXAMPLES}를 줄 때만 돈다.
+@ The second test preprocesses all 113 of Knuth's benchmarks with the default parameters, and
+compares the results with the original's. It runs only when \.{SATEXAMPLES} is given,
+because \.{queens-100} alone takes 90 seconds with the original program.
 
-@<시험들@>=
+@<Tests@>=
 func TestSimplifySATexamples(t *testing.T) {
 	dir := os.Getenv("SATEXAMPLES")
 	if dir == "" {
-		t.Skip("SATEXAMPLES가 비어 있다")
+		t.Skip("SATEXAMPLES is not set")
 	}
 	for _, f := range goldenRows(t, "sat12-examples.golden") {
 		path, _ := filepath.Glob(filepath.Join(dir, "benchmarks-*", f[0]+".sat"))
@@ -1755,22 +1861,23 @@ func TestSimplifySATexamples(t *testing.T) {
 		if _, err := s.Simplify(context.Background()); err != nil {
 			t.Fatalf("%s: %v", f[0], err)
 		}
-		@<벤치마크의 전처리 결과를 견준다@>
+		@<Compare the benchmark's simplification with the original's@>
 	}
 }
 
-@ @<벤치마크의 전처리 결과를...@>=
+@ @<Compare the benchmark's simplification with the original's@>=
 alt := strings.Split(s.SimplifyStats().String(), "\n")[1]
 var pre, erp strings.Builder
 s.WriteSimplified(&pre)
 s.WriteERP(&erp)
 if alt != f[2] || md5hex(pre.String()) != f[3] || md5hex(erp.String()) != f[4] {
-	t.Errorf("%s:\n  %s\n인데\n  %s\n여야 한다 (또는 출력이 다르다)", f[0], alt, f[2])
+	t.Errorf("%s:\n  %s\nbut should be\n  %s\n(or the output differs)", f[0], alt, f[2])
 }
 
-@ 셋째 시험은 패키지로 쓰는 길이다. 전처리 뒤에 절을 보태면 전처리 결과는 버려져야 한다.
+@ The third test uses the package the way its clients do. If a clause is added after
+preprocessing, the result of the preprocessing must be thrown away.
 
-@<시험들@>=
+@<Tests@>=
 func TestSimplifyAPI(t *testing.T) {
 	s := New()
 	a, b, c := s.NewVar(), s.NewVar(), s.NewVar()
@@ -1778,21 +1885,21 @@ func TestSimplifyAPI(t *testing.T) {
 	s.AddClause(a.Not(), c)
 	s.AddClause(b.Not(), c)
 	if _, err := s.Simplify(context.Background()); err != nil || s.pre == nil {
-		t.Fatalf("전처리가 되지 않았다: %v", err)
+		t.Fatalf("preprocessing failed: %v", err)
 	}
 	if st, _ := s.Solve(context.Background()); st != Sat || !s.Value(c) {
-		t.Errorf("풀이가 %v, c=%v", st, s.Value(c))
+		t.Errorf("solving gave %v, c=%v", st, s.Value(c))
 	}
 	s.AddClause(c.Not())
 	if s.pre != nil {
-		t.Error("절을 보탰는데 전처리 결과가 남았다")
+		t.Error("the result of preprocessing survived a new clause")
 	}
 	if st, _ := s.Solve(context.Background()); st != Unsat {
-		t.Errorf("풀이가 %v인데 UNSAT이어야 한다", st)
+		t.Errorf("solving gave %v, but should be UNSAT", st)
 	}
 }
 
-@ @<시험에 쓰는 함수들@>=
+@ @<Functions for testing@>=
 func md5hex(s string) string { return fmt.Sprintf("%x", md5.Sum([]byte(s))) }
 
 func (s *Solver) satisfied(c []Lit) bool {
@@ -1804,4 +1911,4 @@ func (s *Solver) satisfied(c []Lit) bool {
 	return false
 }
 
-@* 색인.
+@* Index.
