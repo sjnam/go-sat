@@ -1,4 +1,4 @@
-//line io.gw:22
+//line io.gw:25
 package sat
 
 import (
@@ -8,18 +8,18 @@ import (
 	"strconv"
 )
 
-//line io.gw:41
+//line io.gw:45
 type ParseError struct {
-	Line int    // 잘못이 난 줄, 1부터 센다
-	Msg  string // 무엇이 잘못인가
+	Line int    // the offending line, counting from 1
+	Msg  string // what's wrong with it
 }
 
-//line io.gw:47
+//line io.gw:51
 func (e *ParseError) Error() string {
-	return fmt.Sprintf("sat: %d번째 줄: %s", e.Line, e.Msg)
+	return fmt.Sprintf("sat: line %d: %s", e.Line, e.Msg)
 }
 
-//line io.gw:88
+//line io.gw:100
 func (s *Solver) ReadKnuth(r io.Reader) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(nil, 1<<30)
@@ -37,9 +37,9 @@ lines:
 				break
 			}
 
-//line io.gw:120
+//line io.gw:133
 			if buf[j] < ' ' || buf[j] > '~' {
-				return &ParseError{line, fmt.Sprintf("쓸 수 없는 글자 %#02x", buf[j])}
+				return &ParseError{line, fmt.Sprintf("illegal character %#02x", buf[j])}
 			}
 			neg := buf[j] == '~'
 			if neg {
@@ -54,9 +54,9 @@ lines:
 				continue lines
 			}
 
-//line io.gw:142
+//line io.gw:156
 			if buf[i] == '~' {
-				return &ParseError{line, fmt.Sprintf("이름 %q가 ~로 시작한다", buf[i:j])}
+				return &ParseError{line, fmt.Sprintf("the name %q begins with ~", buf[i:j])}
 			}
 			v, ok := s.index[string(buf[i:j])]
 			if !ok {
@@ -67,7 +67,7 @@ lines:
 				l = l.Not()
 			}
 
-//line io.gw:105
+//line io.gw:117
 			if !s.addLit(l) {
 				continue lines
 			}
@@ -79,7 +79,7 @@ lines:
 	return sc.Err()
 }
 
-//line io.gw:183
+//line io.gw:205
 func (s *Solver) ReadDIMACS(r io.Reader) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(nil, 1<<30)
@@ -91,7 +91,7 @@ lines:
 		line++
 		buf := sc.Bytes()
 
-//line io.gw:208
+//line io.gw:230
 		j := 0
 		for j < len(buf) && (buf[j] == ' ' || buf[j] == '\t') {
 			j++
@@ -103,21 +103,21 @@ lines:
 			break lines
 		case buf[j] == 'p':
 
-//line io.gw:235
+//line io.gw:257
 			if dimacs != nil {
-				return &ParseError{line, "머리줄이 두 번 나왔다"}
+				return &ParseError{line, "there are two p cnf lines"}
 			}
 			var n, m int
 			_, err := fmt.Sscanf(string(buf[j:]), "p cnf %d %d", &n, &m)
 			if err != nil || n < 0 || n > maxVar || m < 0 {
-				return &ParseError{line, "머리줄은 `p cnf 변수의수 절의수' 꼴이어야 한다"}
+				return &ParseError{line, "the problem line should be `p cnf <variables> <clauses>'"}
 			}
 			dimacs = make([]int, n+1)
 
-//line io.gw:219
+//line io.gw:241
 			continue
 		case dimacs == nil:
-			return &ParseError{line, "p cnf 머리줄보다 절이 먼저 나왔다"}
+			return &ParseError{line, "a clause precedes the p cnf line"}
 		}
 		for {
 			for j < len(buf) && (buf[j] == ' ' || buf[j] == '\t') {
@@ -127,7 +127,7 @@ lines:
 				break
 			}
 
-//line io.gw:250
+//line io.gw:273
 			neg := buf[j] == '-'
 			if neg {
 				j++
@@ -138,15 +138,15 @@ lines:
 				j++
 			}
 			if i == j || (j < len(buf) && buf[j] != ' ' && buf[j] != '\t') {
-				return &ParseError{line, "정수가 아닌 것이 있다"}
+				return &ParseError{line, "something is not an integer"}
 			}
 			if x >= len(dimacs) {
-				return &ParseError{line, fmt.Sprintf("변수 %d가 머리줄의 %d보다 크다", x, len(dimacs)-1)}
+				return &ParseError{line, fmt.Sprintf("variable %d exceeds the %d of the p cnf line", x, len(dimacs)-1)}
 			}
 
-//line io.gw:231
+//line io.gw:253
 
-//line io.gw:270
+//line io.gw:295
 			if !open {
 				s.beginClause()
 				open, dead = true, false
@@ -170,10 +170,10 @@ lines:
 			}
 			dead = !s.addLit(l)
 
-//line io.gw:232
+//line io.gw:254
 		}
 
-//line io.gw:194
+//line io.gw:216
 	}
 	if err := sc.Err(); err != nil {
 		return err
