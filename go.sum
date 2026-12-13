@@ -1,6 +1,6 @@
-github.com/sjnam/bdd v0.1.1 h1:wYUCiE968RqSbPyCTPZ0URndeWu6sm2NB20Ee0Peh/Y=
-github.com/sjnam/bdd v0.1.1/go.mod h1:yxsIgiX7aUfjWaEb9jGQjvPHZ0NiVGOuETaR44KBrJM=
-github.com/sjnam/go-dcells v0.1.2 h1:g/EZ5naBiR3RN6wMziGxbWcDus9t4q3VxLJG0Xem16w=
-github.com/sjnam/go-dcells v0.1.2/go.mod h1:Ee869P4QS6lgPL1qsMIJx/SecaEgQMGqdbAZ1HpV8qc=
+github.com/sjnam/go-bdd v0.2.0 h1:3tY2974B2ZB9C5CU0f0coFisVV4E+yq1snckRE5FmYk=
+github.com/sjnam/go-bdd v0.2.0/go.mod h1:dV+aEvOeTzYqTiXStv9GqngsXIQs1ehYr7HfQWKXkSg=
+github.com/sjnam/go-dcells v0.2.0 h1:0VYd+X5G/aY+IyFMTV36w1y8tjr+aNeVamGk9VQunVk=
+github.com/sjnam/go-dcells v0.2.0/go.mod h1:T9b1dIZA4YPKamMo8hXMQP0yji5GBJ7ndTimJANxE2w=
 github.com/sjnam/go-sgb v0.1.1 h1:VDJfe4VrttkcAd+mpL6g6E2oTHL9zEfgHQToHPmKUzk=
 github.com/sjnam/go-sgb v0.1.1/go.mod h1:L4M5wPIlb1PcuVRkbPPXiT7MlkBEvRPvpEjk3e6Fmz8=
