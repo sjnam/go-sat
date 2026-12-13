@@ -38,7 +38,7 @@ import (
 	"math/bits"
 	"os"
 
-	"github.com/sjnam/sat"
+	"github.com/sjnam/go-sat"
 )
 
 func main() {

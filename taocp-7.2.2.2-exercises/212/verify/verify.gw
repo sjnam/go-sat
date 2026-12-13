@@ -88,7 +88,7 @@ import (
 
 	cells "github.com/sjnam/go-dcells"
 	zdd "github.com/sjnam/go-dcells/zdd"
-	"github.com/sjnam/sat"
+	"github.com/sjnam/go-sat"
 )
 
 @<Types@>

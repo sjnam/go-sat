@@ -1,4 +1,4 @@
-module github.com/sjnam/sat
+module github.com/sjnam/go-sat
 
 go 1.27.4
 

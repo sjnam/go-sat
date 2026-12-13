@@ -68,7 +68,7 @@ import (
 	"math/rand/v2"
 	"os"
 
-	"github.com/sjnam/sat"
+	"github.com/sjnam/go-sat"
 )
 
 @<Types@>

@@ -48,7 +48,7 @@ import (
 	"github.com/sjnam/go-sgb/gbbasic"
 	"github.com/sjnam/go-sgb/gbgraph"
 	"github.com/sjnam/go-sgb/gbsave"
-	"github.com/sjnam/sat"
+	"github.com/sjnam/go-sat"
 )
 
 @<Functions@>

@@ -33,7 +33,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/sjnam/sat"
+	"github.com/sjnam/go-sat"
 )
 
 func main() {

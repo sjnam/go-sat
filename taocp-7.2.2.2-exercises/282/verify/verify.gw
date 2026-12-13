@@ -52,7 +52,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sjnam/sat"
+	"github.com/sjnam/go-sat"
 )
 
 @<Types@>

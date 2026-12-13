@@ -11,8 +11,10 @@ with the same parameters, the mem counts must come out exactly as they do in
 the C original.**
 
 ```sh
-go get github.com/sjnam/sat
+go get github.com/sjnam/go-sat
 ```
+
+The package itself is named `sat`, so the calls below begin with `sat.`.
 
 ## A taste
 
