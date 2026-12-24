@@ -393,9 +393,7 @@ func (s *Solver) Solve(ctx context.Context, assumptions ...Lit) (Status, error) 
 	@<Check the assumption literals@>
 	@<Answer at once if we've preprocessed or have an empty clause@>
 	@<Check the parameters@>
-	if s.state != nil && s.state.key == key {
-		@<Prepare to solve from the state that we kept@>
-	} else {
+	if s.state != nil && s.state.key == key @<Prepare to solve from the state that we kept@>@/ else {
 		@<Synchronize the random number generator@>
 		@<Set up the main data structures@>
 		imems, mems = mems, 0
@@ -760,9 +758,7 @@ for l = 2; l <= maxLit; l++ {
 cur = cells
 for c, j, jj = clauseExtra, clauses, minLearned+2; j != 0; j-- {
 	@<Insert the cells for the literals of clause |c|@>
-	if k <= 2 {
-		@<Do special things for unary and binary clauses@>
-	} else {
+	if k <= 2 @<Do special things for unary and binary clauses@>@/ else {
 		mems++; mem[c-1] = uint32(k)
 		l = int(mem[c])
 		mems += 3; mem[c-2] = uint32(lmem[l].watch); lmem[l].watch = c
@@ -791,14 +787,16 @@ temporarily in the space for learned clauses. In both cases |c| doesn't change, 
 the next clause will overwrite this one.
 
 @<Do special things for unary and binary clauses@>=
-if k < 2 {
-	l = int(mem[c])
-	@<Define |l| at level 0; |goto unsat| if it's contradictory@>
-} else {
-	l, ll = int(mem[c]), int(mem[c+1])
-	mems += 2; lmem[l^1].bimpEnd++
-	mems += 2; lmem[ll^1].bimpEnd++
-	mems++; mem[jj] = uint32(l); mem[jj+1] = uint32(ll); jj += 2
+{
+	if k < 2 {
+		l = int(mem[c])
+		@<Define |l| at level 0; |goto unsat| if it's contradictory@>
+	} else {
+		l, ll = int(mem[c]), int(mem[c+1])
+		mems += 2; lmem[l^1].bimpEnd++
+		mems += 2; lmem[ll^1].bimpEnd++
+		mems++; mem[jj] = uint32(l); mem[jj+1] = uint32(ll); jj += 2
+	}
 }
 
 @ This section will also be used later, to restore literals that we've kept to the
@@ -887,12 +885,8 @@ for lbptr = eptr; ; {
 		mems++; ll = int(bmem[la])
 		mems++
 		if vmem[ll>>1].value != unset {
-			if (vmem[ll>>1].value^ll)&1 != 0 {
-				@<Deal with a binary conflict@>
-			}
-		} else {
-			@<Put |ll| on the trail as a binary implication of |l|@>
-		}
+			if (vmem[ll>>1].value^ll)&1 != 0 @<Deal with a binary conflict@>
+		} else @<Put |ll| on the trail as a binary implication of |l|@>
 	}
 	for {
 		if lbptr == eptr {
@@ -917,13 +911,15 @@ forced to the opposite of its old value |oldval|, we add $2^{19}$. This number w
 help us decide whether to restart.
 
 @<Put |ll| on the trail as a binary implication of |l|@>=
-mems++; trail[eptr] = ll
-mems++; lmem[ll].reason = -l
-mems++; vmem[ll>>1].value = llevel + ll&1; vmem[ll>>1].tloc = eptr; eptr++
-agility -= agility >> 13
-mems++
-if (vmem[ll>>1].oldval+ll)&1 != 0 {
-	agility += 1 << 19
+{
+	mems++; trail[eptr] = ll
+	mems++; lmem[ll].reason = -l
+	mems++; vmem[ll>>1].value = llevel + ll&1; vmem[ll>>1].tloc = eptr; eptr++
+	agility -= agility >> 13
+	mems++
+	if (vmem[ll>>1].oldval+ll)&1 != 0 {
+		agility += 1 << 19
+	}
 }
 
 @ @<Local variables of |Solve|@>=
@@ -950,9 +946,7 @@ if wa != 0 {
 		@<Make |lt^1| the second watcher of |wa|, and get |nextWa|@>
 		@<If clause |wa| is satisfied by |ll|, keep it on the watch list and |continue|@>
 		@<Look for a nonfalse |l| among the other literals of |wa|@>
-		if j > wa+1 {
-			@<Swap |wa| to the watch list of |l| and |continue|@>
-		}
+		if j > wa+1 @<Swap |wa| to the watch list of |l| and |continue|@>
 		@<Keep |wa| on the watch list@>
 		@<Force |ll| if appropriate, or |goto confl|@>
 	}
@@ -1009,23 +1003,25 @@ for j = wa + sz - 1; j > wa+1; j-- {
 	if vmem[l>>1].value == unset || (vmem[l>>1].value^l)&1 == 0 {
 		break
 	}
-	if vmem[l>>1].value < 2 && llevel != 0 {
-		@<Delete |l| from clause |wa|@>
-	}
+	if vmem[l>>1].value < 2 && llevel != 0 @<Delete |l| from clause |wa|@>
 }
 
 @ @<Delete |l| from clause |wa|@>=
-mems++; sz--; mem[wa-1] = uint32(sz)
-if j != wa+sz {
-	mems += 2; mem[j] = mem[wa+sz]
+{
+	mems++; sz--; mem[wa-1] = uint32(sz)
+	if j != wa+sz {
+		mems += 2; mem[j] = mem[wa+sz]
+	}
+	mems++; mem[wa+sz] = uint32(l) + signBit
 }
-mems++; mem[wa+sz] = uint32(l) + signBit
 
 @ @<Swap |wa| to the watch list of |l| and |continue|@>=
-mems += 2; mem[wa+1] = uint32(l); mem[j] = uint32(lt ^ 1)
-mems++; mem[wa-3] = uint32(lmem[l].watch)
-mems++; lmem[l].watch = wa
-continue
+{
+	mems += 2; mem[wa+1] = uint32(l); mem[j] = uint32(lt ^ 1)
+	mems++; mem[wa-3] = uint32(lmem[l].watch)
+	mems++; lmem[l].watch = wa
+	continue
+}
 
 @ If we get here, every literal except the first one, |ll|, is false, and |ll| isn't
 true. If |ll| is false, we've run into a conflict. If it has no value, we force it to
@@ -1033,9 +1029,7 @@ be true at the current level; and if it has binary implications, we follow them
 right away.
 
 @<Force |ll| if appropriate, or |goto confl|@>=
-if vmem[ll>>1].value != unset {
-	@<Deal with a nonbinary conflict@>
-} else {
+if vmem[ll>>1].value != unset @<Deal with a nonbinary conflict@>@/ else {
 	mems++; trail[eptr] = ll
 	mems++; vmem[ll>>1].tloc = eptr; eptr++
 	vmem[ll>>1].value = llevel + ll&1
@@ -1058,28 +1052,32 @@ number.'' Normally we go at once to resolve the conflict; but during a full run 
 merely record it, and continue.
 
 @<Deal with a binary conflict@>=
-if fullRun && llevel != 0 {
-	if !conflictSeen {
-		conflictSeen = true
-		mems++; leveldat[llevel+1] = -l
-		mems++; conflictdat[llevel+1] = ll
-		conflictdat[llevel] = conflictLevel; conflictLevel = llevel
+{
+	if fullRun && llevel != 0 {
+		if !conflictSeen {
+			conflictSeen = true
+			mems++; leveldat[llevel+1] = -l
+			mems++; conflictdat[llevel+1] = ll
+			conflictdat[llevel] = conflictLevel; conflictLevel = llevel
+		}
+	} else {
+		c = -l
+		goto confl
 	}
-} else {
-	c = -l
-	goto confl
 }
 
 @ @<Deal with a nonbinary conflict@>=
-if fullRun && llevel != 0 {
-	if !conflictSeen {
-		conflictSeen = true
-		mems++; leveldat[llevel+1] = wa
-		mems++; conflictdat[llevel] = conflictLevel; conflictLevel = llevel
+{
+	if fullRun && llevel != 0 {
+		if !conflictSeen {
+			conflictSeen = true
+			mems++; leveldat[llevel+1] = wa
+			mems++; conflictdat[llevel] = conflictLevel; conflictLevel = llevel
+		}
+	} else {
+		c = wa
+		goto confl
 	}
-} else {
-	c = wa
-	goto confl
 }
 
 @ During a ``full run'' we don't stop at a conflict; we continue until every variable
@@ -1113,13 +1111,9 @@ it's a refinement of the {\mc VSIDS} scheme in Chaff.
 v = l >> 1
 mems++; av = vmem[v].activity + varBump
 mems++; vmem[v].activity = av
-if av >= 1e100 {
-	@<Rescale all variable activities@>
-}
+if av >= 1e100 @<Rescale all variable activities@>
 mems++; h = vmem[v].hloc
-if h > 0 {
-	@<Sift |v| up in the heap@>
-}
+if h > 0 @<Sift |v| up in the heap@>
 
 @ The heap contains |hn| variables, ordered in such a way that the activity of
 |x=heap[h]| is never less than the activity of |y|, when |y| is |heap[2*h+1]| or
@@ -1127,35 +1121,35 @@ if h > 0 {
 assume that |av| is the activity of~|v|. If |v| moves up, |j| is set to~1.
 
 @<Sift |v| up in the heap@>=
-hp = (h - 1) >> 1
-mems++; u = heap[hp]
-mems++
-if vmem[u].activity < av {
-	for {
-		mems++; heap[h] = u
-		mems++; vmem[u].hloc = h
-		h = hp
-		if h == 0 {
-			break
+{
+	hp = (h - 1) >> 1
+	mems++; u = heap[hp]
+	mems++
+	if vmem[u].activity < av {
+		for {
+			mems++; heap[h] = u
+			mems++; vmem[u].hloc = h
+			h = hp
+			if h == 0 {
+				break
+			}
+			hp = (h - 1) >> 1
+			mems++; u = heap[hp]
+			mems++
+			if vmem[u].activity >= av {
+				break
+			}
 		}
-		hp = (h - 1) >> 1
-		mems++; u = heap[hp]
-		mems++
-		if vmem[u].activity >= av {
-			break
-		}
+		mems++; heap[h] = v
+		mems++; vmem[v].hloc = h
+		j = 1
 	}
-	mems++; heap[h] = v
-	mems++; vmem[v].hloc = h
-	j = 1
 }
 
 @ @<Put |v| into the heap@>=
 mems++; av = vmem[v].activity
 h = hn; hn++; j = 0
-if h > 0 {
-	@<Sift |v| up in the heap@>
-}
+if h > 0 @<Sift |v| up in the heap@>
 if j == 0 {
 	mems += 2; heap[h] = v; vmem[v].hloc = h
 }
@@ -1199,31 +1193,33 @@ from the old value, |oldval|, because good values from prior experiments tend to
 remain good.
 
 @<Choose the next decision literal, |l|@>=
-h = 0
-if randProbThresh != 0 {
-	mems += 4; h = int(rng.Next())
-	if h < randProbThresh {
-		@<Set |h| to a random integer less than |hn|@>
-		mems++; v = heap[h]
-		mems++
-		if vmem[v].value != unset {
+{
+	h = 0
+	if randProbThresh != 0 {
+		mems += 4; h = int(rng.Next())
+		if h < randProbThresh {
+			@<Set |h| to a random integer less than |hn|@>
+			mems++; v = heap[h]
+			mems++
+			if vmem[v].value != unset {
+				h = 0
+			}
+		} else {
 			h = 0
 		}
-	} else {
-		h = 0
 	}
-}
-if h == 0 {
-	for {
-		mems++; v = heap[0]
-		@<Delete |v| from the heap@>
-		mems++
-		if vmem[v].value == unset {
-			break
+	if h == 0 {
+		for {
+			mems++; v = heap[0]
+			@<Delete |v| from the heap@>
+			mems++
+			if vmem[v].value == unset {
+				break
+			}
 		}
 	}
+	mems++; l = v + v + vmem[v].oldval&1
 }
-mems++; l = v + v + vmem[v].oldval&1
 
 @ When a nonzero activity is rescaled, we are careful to keep it nonzero, so that a
 variable once active will not take second place to a totally inactive variable. Knuth
@@ -1232,42 +1228,46 @@ variables are used here, as in the original, so that the |v| and |av| outside ar
 disturbed.
 
 @<Rescale all variable activities@>=
-for vv := 1; vv <= vars; vv++ {
-	mems++; a := vmem[vv].activity
-	if a != 0 {
-		mems++; vmem[vv].activity = max(a*1e-100, tiny)
+{
+	for vv := 1; vv <= vars; vv++ {
+		mems++; a := vmem[vv].activity
+		if a != 0 {
+			mems++; vmem[vv].activity = max(a*1e-100, tiny)
+		}
 	}
+	varBump *= 1e-100
 }
-varBump *= 1e-100
 
 @ Learned clauses also have activity scores. They aren't used as heavily as the scores
 of variables; we look at them only when there are too many learned clauses and we
 must decide which of them to keep. In the original they are of type \KW{float}.
 
 @<Bump |c|'s activity@>=
-mems++; ac = math.Float32frombits(mem[c-5]) + clauseBump
-mems++; mem[c-5] = math.Float32bits(ac)
-if ac >= 1e20 {
-	@<Rescale all clause activities@>
+{
+	mems++; ac = math.Float32frombits(mem[c-5]) + clauseBump
+	mems++; mem[c-5] = math.Float32bits(ac)
+	if ac >= 1e20 @<Rescale all clause activities@>
 }
 
 @ @<Rescale all clause activities@>=
-for c2 := firstLearned; c2 < maxLearned; {
-	mems++; e2 := c2 + int(mem[c2-1])
-	mems++; a := float64(math.Float32frombits(mem[c2-5]))
-	if a != 0 {
-		mems++; mem[c2-5] = math.Float32bits(float32(max(a*1e-20, singleTiny)))
-	}
-	for {
-		mems++
-		if mem[e2]&signBit == 0 {
-			break
+{
+	for c2 := firstLearned; c2 < maxLearned; {
+		mems++; e2 := c2 + int(mem[c2-1])
+		mems++; a := float64(math.Float32frombits(mem[c2-5]))
+		if a != 0 {
+			mems++; mem[c2-5] = math.Float32bits(float32(max(a*1e-20, singleTiny)))
 		}
-		e2++
+		for {
+			mems++
+			if mem[e2]&signBit == 0 {
+				break
+			}
+			e2++
+		}
+		c2 = e2 + learnedExtra
 	}
-	c2 = e2 + learnedExtra
+	clauseBump = float32(float64(clauseBump) * 1e-20)
 }
-clauseBump = float32(float64(clauseBump) * 1e-20)
 
 @ The bumps grow each time we've resolved a conflict.
 
@@ -1319,11 +1319,7 @@ is nonzero.
 @<Deal with the conflict clause |c|@>=
 oldptr, jumplev, xnew, clevels = 0, 0, 0, 0
 @<Bump |curstamp| to a new value@>
-if c < 0 {
-	@<Initialize a binary conflict@>
-} else {
-	@<Initialize a nonbinary conflict@>
-}
+if c < 0 @<Initialize a binary conflict@>@/ else @<Initialize a nonbinary conflict@>
 @<Reduce |xnew| to zero@>
 for {
 	mems++; l = trail[tl]; tl--
@@ -1340,36 +1336,38 @@ clause are treated alike. We start with |xnew=-1| because one of the new literal
 not be resolved away.
 
 @<Initialize a nonbinary conflict@>=
-tl, xnew = 0, -1
-if c >= firstLearned && c < maxLearned {
-	@<Bump |c|'s activity@>
-}
-mems++; sz = int(mem[c-1])
-for k = c + sz - 1; k >= c; k-- {
-	mems++; l = int(mem[k]) ^ 1
-	j = vmem[l>>1].tloc
-	if j > tl {
-		tl = j
+{
+	tl, xnew = 0, -1
+	if c >= firstLearned && c < maxLearned @<Bump |c|'s activity@>
+	mems++; sz = int(mem[c-1])
+	for k = c + sz - 1; k >= c; k-- {
+		mems++; l = int(mem[k]) ^ 1
+		j = vmem[l>>1].tloc
+		if j > tl {
+			tl = j
+		}
+		@<Stamp |l| as part of the conflict clause milieu@>
 	}
-	@<Stamp |l| as part of the conflict clause milieu@>
 }
 
 @ In a binary conflict, the true literal |l=-c| implies |ll|, which is false. Both
 literals belong to the current level.
 
 @<Initialize a binary conflict@>=
-mems++; tl = vmem[ll>>1].tloc
-mems++; vmem[ll>>1].stamp = curstamp
-l = ll
-@<Bump |l|'s activity@>
-l = -c
-mems++
-if vmem[l>>1].tloc > tl {
-	tl = vmem[l>>1].tloc
+{
+	mems++; tl = vmem[ll>>1].tloc
+	mems++; vmem[ll>>1].stamp = curstamp
+	l = ll
+	@<Bump |l|'s activity@>
+	l = -c
+	mems++
+	if vmem[l>>1].tloc > tl {
+		tl = vmem[l>>1].tloc
+	}
+	mems++; vmem[l>>1].stamp = curstamp
+	@<Bump |l|'s activity@>
+	xnew = 1
 }
-mems++; vmem[l>>1].stamp = curstamp
-@<Bump |l|'s activity@>
-xnew = 1
 
 @ Later on we'll use all three of the values |curstamp|, |curstamp+1|, and
 |curstamp+2|.
@@ -1427,9 +1425,7 @@ if c < 0 {
 		@<Stamp |l| as part of the conflict clause milieu@>
 	}
 } else if c != 0 {
-	if c >= firstLearned {
-		@<Bump |c|'s activity@>
-	}
+	if c >= firstLearned @<Bump |c|'s activity@>
 	mems++; sz = int(mem[c-1])
 	for k = c + sz - 1; k > c; k-- {
 		mems++; l = int(mem[k]) ^ 1
@@ -1438,9 +1434,7 @@ if c < 0 {
 			@<Stamp |l| as part of the conflict clause milieu@>
 		}
 	}
-	if xnew+oldptr+1 < sz && xnew != 0 {
-		@<Subsume |c| by removing its first literal@>
-	}
+	if xnew+oldptr+1 < sz && xnew != 0 @<Subsume |c| by removing its first literal@>
 }
 
 @ As we mark a literal, we bump its activity. If it belongs to the current level, we
@@ -1496,29 +1490,31 @@ make it the new first watcher. Since |xnew>0|, such a literal must exist somewhe
 beyond |mem[c+1]|.
 
 @<Subsume |c| by removing its first literal@>=
-l = int(mem[c])
-mems++; sz--; mem[c-1] = uint32(sz); subsumptions++
-if s.proof != nil && sz <= par.LearnSave {
-	s.writeProof(mem[c+1:c+sz+1], true)
-}
-mems++; r = int(mem[c-2])
-@<Remove |c| from |l|'s watch list@>
-mems++; ll = int(mem[c+sz])
-for lll, k = ll, c+sz; ; k-- {
-	mems++; r = vmem[lll>>1].value &^ 1
-	if r == llevel {
-		break
+{
+	l = int(mem[c])
+	mems++; sz--; mem[c-1] = uint32(sz); subsumptions++
+	if s.proof != nil && sz <= par.LearnSave {
+		s.writeProof(mem[c+1:c+sz+1], true)
 	}
-	mems++; lll = int(mem[k-1])
+	mems++; r = int(mem[c-2])
+	@<Remove |c| from |l|'s watch list@>
+	mems++; ll = int(mem[c+sz])
+	for lll, k = ll, c+sz; ; k-- {
+		mems++; r = vmem[lll>>1].value &^ 1
+		if r == llevel {
+			break
+		}
+		mems++; lll = int(mem[k-1])
+	}
+	if k == c+1 {
+		panic("sat: this can't happen (on-the-fly subsumption)")
+	}
+	if lll != ll {
+		mems++; mem[k] = uint32(ll)
+	}
+	mems += 2; mem[c+sz] = uint32(l) + signBit; mem[c] = uint32(lll)
+	mems += 3; mem[c-2] = uint32(lmem[lll].watch); lmem[lll].watch = c
 }
-if k == c+1 {
-	panic("sat: this can't happen (on-the-fly subsumption)")
-}
-if lll != ll {
-	mems++; mem[k] = uint32(ll)
-}
-mems += 2; mem[c+sz] = uint32(l) + signBit; mem[c] = uint32(lll)
-mems += 3; mem[c-2] = uint32(lmem[lll].watch); lmem[lll].watch = c
 
 @ When we come here to remove clause~|c| from the watch list of~|l|, the successor of
 |c| in that list is~|r|.
@@ -1603,9 +1599,7 @@ test:
 	if c == 0 {
 		goto clearStack
 	}
-	if c < 0 {
-		@<Examine a binary reason@>
-	}
+	if c < 0 @<Examine a binary reason@>
 	mems++; k = c + int(mem[c-1]) - 1
 @<Examine the literals of the reason clause, starting at |k|@>
 @<Record what is redundant and unwind the stack@>
@@ -1621,17 +1615,19 @@ redundant.'' This doesn't lead to wrong answers; clauses are merely shortened le
 they could be. We have to do the same, if the mem counts are to agree.
 
 @<Examine a binary reason@>=
-l = -c ^ 1
-mems++; st = vmem[l>>1].stamp
-if st >= curstamp {
-	if st == curstamp+2 {
-		goto clearStack
+{
+	l = -c ^ 1
+	mems++; st = vmem[l>>1].stamp
+	if st >= curstamp {
+		if st == curstamp+2 {
+			goto clearStack
+		}
+	} else {
+		mems++; stack[stackptr] = ll; stackptr++
+		goto test
 	}
-} else {
-	mems++; stack[stackptr] = ll; stackptr++
-	goto test
+	goto isRed
 }
-goto isRed
 
 @ Now we examine the literals of the reason clause, from the last one back to the
 second. If a literal has been stamped already, it's either in the learned clause or its
@@ -1756,9 +1752,7 @@ if prevLearned != 0 {
 		mems++
 		if lmem[l].reason == 0 {
 			mems++
-			if vmem[l>>1].value == unset {
-				@<Discard the previous learned clause if it is subsumed by this one@>
-			}
+			if vmem[l>>1].value == unset @<Discard the previous learned clause if it is subsumed by this one@>
 		}
 	}
 }
@@ -1782,24 +1776,26 @@ other\/} literals of the previous one, we discard the previous one. The original
 no value, so the comparison fails. The same thing happens with the |int| of \GO/.
 
 @<Discard the previous learned clause if it is subsumed by this one@>=
-mems++
-for k, q = int(mem[prevLearned-1])-1, learnedSize; q != 0 && k >= q; k-- {
-	mems += 2; l = int(mem[prevLearned+k]); r = vmem[l>>1].value &^ 1
-	if l == lll || r <= jumplev {
-		mems++
-		if vmem[l>>1].stamp == curstamp {
-			q--
+{
+	mems++
+	for k, q = int(mem[prevLearned-1])-1, learnedSize; q != 0 && k >= q; k-- {
+		mems += 2; l = int(mem[prevLearned+k]); r = vmem[l>>1].value &^ 1
+		if l == lll || r <= jumplev {
+			mems++
+			if vmem[l>>1].stamp == curstamp {
+				q--
+			}
 		}
 	}
-}
-if q == 0 {
-	maxLearned = prevLearned
-	discards++
-	c = prevLearned; mems++; mem[c-5] = 0
-	mems++; l = int(mem[c]); r = int(mem[c-2])
-	@<Remove |c| from |l|'s watch list@>
-	mems += 2; l = int(mem[c+1]); r = int(mem[c-3])
-	@<Remove |c| from |l|'s watch list@>
+	if q == 0 {
+		maxLearned = prevLearned
+		discards++
+		c = prevLearned; mems++; mem[c-5] = 0
+		mems++; l = int(mem[c]); r = int(mem[c-2])
+		@<Remove |c| from |l|'s watch list@>
+		mems += 2; l = int(mem[c+1]); r = int(mem[c-3])
+		@<Remove |c| from |l|'s watch list@>
+	}
 }
 
 @ A trivial clause consists of the complements of the decision literals, up to the level
@@ -1823,25 +1819,25 @@ if trivialLearning {
 		}
 		mems++; mem[c+j] = uint32(l)
 	}
-} else {
-	@<Move the nonredundant literals to clause |c|@>
-}
+} else @<Move the nonredundant literals to clause |c|@>
 
 @ @<Move the nonredundant literals to clause |c|@>=
-for k, j, jj = 1, 0, 1; k < learnedSize; j++ {
-	mems++; l = learn[j]
-	mems++
-	if vmem[l>>1].stamp == curstamp {
-		mems++; r = vmem[l>>1].value
-		if jj != 0 && r >= jumplev {
-			mems++; mem[c+1] = uint32(l)
-			mems += 2; mem[c-3] = uint32(lmem[l].watch)
-			mems++; lmem[l].watch = c
-			jj = 0
-		} else {
-			mems++; mem[c+k+jj] = uint32(l)
+{
+	for k, j, jj = 1, 0, 1; k < learnedSize; j++ {
+		mems++; l = learn[j]
+		mems++
+		if vmem[l>>1].stamp == curstamp {
+			mems++; r = vmem[l>>1].value
+			if jj != 0 && r >= jumplev {
+				mems++; mem[c+1] = uint32(l)
+				mems += 2; mem[c-3] = uint32(lmem[l].watch)
+				mems++; lmem[l].watch = c
+				jj = 0
+			} else {
+				mems++; mem[c+k+jj] = uint32(l)
+			}
+			k++
 		}
-		k++
 	}
 }
 
@@ -1953,19 +1949,21 @@ to remove clauses that are permanently satisfied and literals that are permanent
 and we rebuild the watch lists.
 
 @<Compute ranges for clause recycling@>=
-recyclePoint = maxLearned
-minrange, maxrange = buckets, 0
-asserts = 0
-for k = 0; k < vars; k++ {
-	mems++; levstamp[k+k+1] = 0
+{
+	recyclePoint = maxLearned
+	minrange, maxrange = buckets, 0
+	asserts = 0
+	for k = 0; k < vars; k++ {
+		mems++; levstamp[k+k+1] = 0
+	}
+	for h, c = 0, firstLearned; c < maxLearned; h, c = h+1, endc+learnedExtra {
+		mems++; endc = c + int(mem[c-1])
+		@<Compute the scaled range of |c|@>
+		@<Advance |endc| past the deleted literals@>
+	}
+	budget = h / 2
+	prevLearned = 0
 }
-for h, c = 0, firstLearned; c < maxLearned; h, c = h+1, endc+learnedExtra {
-	mems++; endc = c + int(mem[c-1])
-	@<Compute the scaled range of |c|@>
-	@<Advance |endc| past the deleted literals@>
-}
-budget = h / 2
-prevLearned = 0
 
 @ This little loop is used whenever we go through the clauses.
 
@@ -2000,15 +1998,11 @@ mems++; j = minrange; sz = asserts + rangedist[j]
 for sz < budget && j < maxrange {
 	j++; mems++; sz += rangedist[j]
 }
-if sz > budget {
-	@<Remove |t=sz-budget| clauses at the threshold@>
-}
+if sz > budget @<Remove |t=sz-budget| clauses at the threshold@>
 for k = minrange >> 1; k+k <= maxrange; k++ {
 	mems++; rangedist[k+k] = 0; rangedist[k+k+1] = 0
 }
-for h, cc, c = 0, firstLearned, firstLearned; c < maxLearned; c = endc + learnedExtra {
-	@<Move clause |c| to |cc|, or discard it@>
-}
+for h, cc, c = 0, firstLearned, firstLearned; c < maxLearned; c = endc + learnedExtra @<Move clause |c| to |cc|, or discard it@>
 maxLearned = cc; prevLearned = 0
 mems++; mem[maxLearned-learnedExtra] = 0
 
@@ -2017,36 +2011,38 @@ we reject every clause that has a literal true at level~0. The cells of deleted 
 are cleared to zero here as well.
 
 @<Move clause |c| to |cc|, or discard it@>=
-mems++; endc = c + int(mem[c-1]); jj = endc
-for {
-	mems++
-	if mem[endc]&signBit == 0 {
-		break
+{
+	mems++; endc = c + int(mem[c-1]); jj = endc
+	for {
+		mems++
+		if mem[endc]&signBit == 0 {
+			break
+		}
+		mems++; mem[endc] = 0; endc++
 	}
-	mems++; mem[endc] = 0; endc++
-}
-if c < recyclePoint {
-	mems++
-	if int(mem[c-4]) > j {
-		continue
-	}
-}
-for kk, k = cc, c; k < jj; k++ {
-	mems++; l = int(mem[k])
-	mems++; v = vmem[l>>1].value
-	if v != unset {
-		if (v^l)&1 != 0 {
+	if c < recyclePoint {
+		mems++
+		if int(mem[c-4]) > j {
 			continue
 		}
-		break
 	}
-	mems++; mem[kk] = uint32(l); kk++
+	for kk, k = cc, c; k < jj; k++ {
+		mems++; l = int(mem[k])
+		mems++; v = vmem[l>>1].value
+		if v != unset {
+			if (v^l)&1 != 0 {
+				continue
+			}
+			break
+		}
+		mems++; mem[kk] = uint32(l); kk++
+	}
+	if k < jj {
+		continue
+	}
+	h++
+	@<Wrap up clause |cc|@>
 }
-if k < jj {
-	continue
-}
-h++
-@<Wrap up clause |cc|@>
 
 @ Activity scores are used only to break ties. So it's natural to ask whether the effort
 of computing them and sorting through them is worthwhile. Knuth follows the recommendation
@@ -2075,14 +2071,16 @@ to the last mem. I reported this to Knuth too, and his version of 29 October 202
 same branch.
 
 @<Remove |t=sz-budget| clauses at the threshold@>=
-t = sz - budget
-jj = min(rangedist[j]-t, clauseHeapSize)
-if jj <= 0 {
-	j--
-} else {
-	@<Put |jj| entries of range |j| into the clause heap@>
-	@<Establish heap order in the clause heap@>
-	@<Increase the range of |t| clauses from |j| to |j+1|@>
+{
+	t = sz - budget
+	jj = min(rangedist[j]-t, clauseHeapSize)
+	if jj <= 0 {
+		j--
+	} else {
+		@<Put |jj| entries of range |j| into the clause heap@>
+		@<Establish heap order in the clause heap@>
+		@<Increase the range of |t| clauses from |j| to |j+1|@>
+	}
 }
 
 @ Entries of the clause heap are packed so that they sort on activity first, location
@@ -2227,9 +2225,7 @@ proceed:
 		}
 		goto finishFull
 	}
-	if conflictLevel == 0 {
-		@<Check for doomsday, recycling, and restarts@>
-	}
+	if conflictLevel == 0 @<Check for doomsday, recycling, and restarts@>
 	@<Begin a new level with the decision literal@>
 	goto proceed
 @<Finish a full run@>
@@ -2238,14 +2234,14 @@ proceed:
 @ We look into these matters only when there are no conflicting literals on the trail.
 
 @<Check for doomsday, recycling, and restarts@>=
-if totalLearned >= doomsday {
-	err = ErrDoomsday
-	goto allDone
-}
-if totalLearned >= nextRecycle {
-	fullRun = true
-} else if totalLearned >= nextRestart {
-	@<Restart unless |agility| is high@>
+{
+	if totalLearned >= doomsday {
+		err = ErrDoomsday
+		goto allDone
+	}
+	if totalLearned >= nextRecycle {
+		fullRun = true
+	} else if totalLearned >= nextRestart @<Restart unless |agility| is high@>
 }
 
 @ The reason for a decision literal is~0. We have |lptr=eptr| when we get here; so after
@@ -2253,14 +2249,10 @@ the literal has been placed on the trail, |lptr| is its position. If there's an 
 literal that has no value yet, it is decided first.
 
 @<Begin a new level with the decision literal@>=
-if s.trace != nil {
-	@<Hand the current trail to |trace|@>
-}
+if s.trace != nil @<Hand the current trail to |trace|@>
 @<Find an assumption |l| that isn't yet true; |goto failed| if it's false@>
 llevel += 2
-if l == 0 {
-	@<Choose the next decision literal, |l|@>
-}
+if l == 0 @<Choose the next decision literal, |l|@>
 mems++; lmem[l].reason = 0
 nodes++
 mems++; leveldat[llevel] = eptr
@@ -2274,11 +2266,13 @@ recipient may keep it without harm. If nobody has asked for the trail, none of t
 happens.
 
 @<Hand the current trail to |trace|@>=
-t := make([]Lit, eptr)
-for i := 0; i < eptr; i++ {
-	t[i] = Lit(trail[i])
+{
+	t := make([]Lit, eptr)
+	for i := 0; i < eptr; i++ {
+		t[i] = Lit(trail[i])
+	}
+	s.trace(llevel>>1, t)
 }
-s.trace(llevel>>1, t)
 
 @ This is the only place where the original checks the limit on mems. We also check here
 whether the caller has cancelled the |context|; but we don't ask every time, only after
@@ -2424,9 +2418,7 @@ with the label |learnFull|.
 
 @<Finish a full run@>=
 finishFull:
-	if totalLearned >= nextRecycle {
-		@<Compute ranges for clause recycling@>
-	} else {
+	if totalLearned >= nextRecycle @<Compute ranges for clause recycling@>@/ else {
 		warmupCycles++
 	}
 	mems++; leveldat[llevel+2] = eptr
@@ -2486,9 +2478,7 @@ if recyclePoint != 0 {
 	jumplev = minjumplev
 }
 @<Backtrack to |jumplev|@>
-if jumplev == minjumplev {
-	@<Place the literals learned at |minjumplev| at the end of the trail@>
-}
+if jumplev == minjumplev @<Place the literals learned at |minjumplev| at the end of the trail@>
 @<Bump the bumps@>
 if recyclePoint != 0 {
 	@<Recycle half of the learned clauses@>
@@ -2497,13 +2487,15 @@ if recyclePoint != 0 {
 }
 
 @ @<Place the literals learned at |minjumplev| at the end of the trail@>=
-for nextLearned != 0 {
-	mems++; lll = conflictdat[nextLearned+1]
-	mems++; c = leveldat[nextLearned+1]
-	nextLearned = conflictdat[nextLearned]
-	mems++; vmem[lll>>1].value = llevel + lll&1; vmem[lll>>1].tloc = eptr
-	mems++; lmem[lll].reason = c
-	mems++; trail[eptr] = lll; eptr++
+{
+	for nextLearned != 0 {
+		mems++; lll = conflictdat[nextLearned+1]
+		mems++; c = leveldat[nextLearned+1]
+		nextLearned = conflictdat[nextLearned]
+		mems++; vmem[lll>>1].value = llevel + lll&1; vmem[lll>>1].tloc = eptr
+		mems++; lmem[lll].reason = c
+		mems++; trail[eptr] = lll; eptr++
+	}
 }
 
 @ Following the advice of Biere, we don't restart when there's lots of agility (recent
@@ -2513,14 +2505,14 @@ $1,1,2,1,1,2,4,1,\ldots\,$, which is generated by |restartU| and |restartV|.
 @^Biere, Armin@>
 
 @<Restart unless |agility| is high@>=
-if restartU&-restartU == restartV {
-	restartU++; restartV = 1; restartThresh = restartPsi
-} else {
-	restartV <<= 1; restartThresh += restartThresh >> 4
-}
-nextRestart = min(totalLearned+uint64(restartV), doomsday)
-if uint64(agility) <= restartThresh {
-	@<Flush literals@>
+{
+	if restartU&-restartU == restartV {
+		restartU++; restartV = 1; restartThresh = restartPsi
+	} else {
+		restartV <<= 1; restartThresh += restartThresh >> 4
+	}
+	nextRestart = min(totalLearned+uint64(restartV), doomsday)
+	if uint64(agility) <= restartThresh @<Flush literals@>
 }
 
 @ Instead of backing up all the way to level~0, we follow the advice of van~der~Tak,
@@ -2531,30 +2523,32 @@ Sometimes no backtracking is required at all. Knuth decided to call this ``flush
 @^Heule, Marijn Johannes Hendrikus@>
 
 @<Flush literals@>=
-actualRestarts++
-if llevel != 0 {
-	for {
-		mems++; v = heap[0]
-		mems++
-		if vmem[v].value == unset {
-			break
+{
+	actualRestarts++
+	if llevel != 0 {
+		for {
+			mems++; v = heap[0]
+			mems++
+			if vmem[v].value == unset {
+				break
+			}
+			@<Delete |v| from the heap@>
 		}
-		@<Delete |v| from the heap@>
-	}
-	mems++; av = vmem[v].activity
-	for jumplev = 0; jumplev < llevel; jumplev += 2 {
-		mems += 2; v = trail[leveldat[jumplev+2]] >> 1
-		mems++
-		if vmem[v].activity < av {
-			break
+		mems++; av = vmem[v].activity
+		for jumplev = 0; jumplev < llevel; jumplev += 2 {
+			mems += 2; v = trail[leveldat[jumplev+2]] >> 1
+			mems++
+			if vmem[v].activity < av {
+				break
+			}
+		}
+		if jumplev < llevel {
+			@<Backtrack to |jumplev|@>
 		}
 	}
-	if jumplev < llevel {
-		@<Backtrack to |jumplev|@>
-	}
+	warmupCycles = 0
+	goto startup
 }
-warmupCycles = 0
-goto startup
 
 @ @<Local variables of |Solve|@>=
 var (
@@ -2634,9 +2628,7 @@ l = 0
 for ai > 0 && acheck[ai-1] > llevel {
 	ai--
 }
-for ; ai < len(asm); ai++ {
-	@<Look at the assumption |asm[ai]|; if it's unset, make it |l| and |break|@>
-}
+for ; ai < len(asm); ai++ @<Look at the assumption |asm[ai]|; if it's unset, make it |l| and |break|@>
 
 @ If a conflict has been recorded during a full run (|conflictLevel!=0|), the trail may be
 inconsistent. Then we can't trust a false assumption; so we skip it, and record the current
@@ -2644,23 +2636,25 @@ level. At the end of the full run we'll backtrack to a level below the first con
 that assumption will be examined again.
 
 @<Look at the assumption |asm[ai]|; if it's unset, make it |l| and |break|@>=
-t = 0
-if ai > 0 {
-	t = acheck[ai-1]
-}
-mems++; u = int(asm[ai]); v = vmem[u>>1].value
-if v == unset {
-	l, acheck[ai] = u, llevel+2
-	ai++
-	break
-}
-if (v^u)&1 == 0 {
-	acheck[ai] = max(t, v&^1)
-} else if conflictLevel == 0 {
-	l = u
-	goto failed
-} else {
-	acheck[ai] = max(t, llevel)
+{
+	t = 0
+	if ai > 0 {
+		t = acheck[ai-1]
+	}
+	mems++; u = int(asm[ai]); v = vmem[u>>1].value
+	if v == unset {
+		l, acheck[ai] = u, llevel+2
+		ai++
+		break
+	}
+	if (v^u)&1 == 0 {
+		acheck[ai] = max(t, v&^1)
+	} else if conflictLevel == 0 {
+		l = u
+		goto failed
+	} else {
+		acheck[ai] = max(t, llevel)
+	}
 }
 
 @ The assumption |l| has turned out to be false. If we trace the reasons for $\bar l$ back
@@ -2815,16 +2809,16 @@ clauses or variables. If the problem is already known to be unsatisfiable, addit
 clauses can't change that, so we answer at once.
 
 @<Prepare to solve from the state that we kept@>=
-@<Retrieve the state that we kept@>
-if unsatisfiable {
-	goto unsat
+{
+	@<Retrieve the state that we kept@>
+	if unsatisfiable {
+		goto unsat
+	}
+	@<Go back to level 0@>
+	if vars != s.NumVars() || cells != len(s.cells) @<Rebuild with the new clauses and variables@>
+	imems, mems = mems, 0
+	@<Set the values that are new for every solve@>
 }
-@<Go back to level 0@>
-if vars != s.NumVars() || cells != len(s.cells) {
-	@<Rebuild with the new clauses and variables@>
-}
-imems, mems = mems, 0
-@<Set the values that are new for every solve@>
 
 @ @<Retrieve the state that we kept@>=
 d := s.state
@@ -2867,23 +2861,25 @@ The literals that we put back are all propagated again, starting with |lptr=0|, 
 input clauses might be watching their complements.
 
 @<Rebuild with the new clauses and variables@>=
-zero = append(zero[:0], trail[:eptr]...)
-for _, l = range zero {
-	mems++; vmem[l>>1].value = unset
+{
+	zero = append(zero[:0], trail[:eptr]...)
+	for _, l = range zero {
+		mems++; vmem[l>>1].value = unset
+	}
+	oldMem, oldFirst, oldMax = mem, firstLearned, maxLearned
+	vars, clauses, cells = s.NumVars(), s.clauses, len(s.cells)
+	bytes = uint64(vars+1)*40 + uint64(vars)*4
+	@<Bring the new variables into |vmem| and the heap@>
+	@<Allocate the other main arrays@>
+	@<Copy all the temporary cells to |mem|, |bmem|, and |trail|@>
+	@<Allocate the auxiliary arrays@>
+	@<Clear |leveldat|@>
+	for _, l = range zero {
+		@<Define |l| at level 0; |goto unsat| if it's contradictory@>
+	}
+	@<Transplant the learned clauses that we kept into the new |mem|@>
+	lptr, prevLearned = 0, 0
 }
-oldMem, oldFirst, oldMax = mem, firstLearned, maxLearned
-vars, clauses, cells = s.NumVars(), s.clauses, len(s.cells)
-bytes = uint64(vars+1)*40 + uint64(vars)*4
-@<Bring the new variables into |vmem| and the heap@>
-@<Allocate the other main arrays@>
-@<Copy all the temporary cells to |mem|, |bmem|, and |trail|@>
-@<Allocate the auxiliary arrays@>
-@<Clear |leveldat|@>
-for _, l = range zero {
-	@<Define |l| at level 0; |goto unsat| if it's contradictory@>
-}
-@<Transplant the learned clauses that we kept into the new |mem|@>
-lptr, prevLearned = 0, 0
 
 @ @<Local variables of |Solve|@>=
 var (
@@ -3074,27 +3070,27 @@ func TestSolveSATexamples(t *testing.T) {
 	if dir == "" {
 		t.Skip("SATEXAMPLES is not set")
 	}
-	for _, fields := range goldenRows(t, "sat13-T1e8.golden") {
-		@<Solve the problem of the golden line |fields| and compare@>
-	}
+	for _, fields := range goldenRows(t, "sat13-T1e8.golden") @<Solve the problem of the golden line |fields| and compare@>
 }
 
 @ If the original was stopped by the limit on mems, we should stop too, with |ErrTimeout|.
 
 @<Solve the problem of the golden line |fields| and compare@>=
-path, _ := filepath.Glob(filepath.Join(dir, "benchmarks-*", fields[0]+".sat"))
-if len(path) != 1 {
-	t.Errorf("%s: file not found", fields[0])
-	continue
+{
+	path, _ := filepath.Glob(filepath.Join(dir, "benchmarks-*", fields[0]+".sat"))
+	if len(path) != 1 {
+		t.Errorf("%s: file not found", fields[0])
+		continue
+	}
+	s := readFile(t, path[0])
+	want := knuthStatus[fields[1]]
+	var wantErr error
+	if want == Unknown {
+		wantErr = ErrTimeout
+	}
+	solveSolver(t, s, "T100000000", want, wantErr)
+	wantLine(t, fields[0], s, fields[2])
 }
-s := readFile(t, path[0])
-want := knuthStatus[fields[1]]
-var wantErr error
-if want == Unknown {
-	wantErr = ErrTimeout
-}
-solveSolver(t, s, "T100000000", want, wantErr)
-wantLine(t, fields[0], s, fields[2])
 
 @ The fourth test uses our program as a package. It's impossible to put four pigeons into
 three holes; it's impossible to satisfy an empty clause; and it's possible to satisfy no
@@ -3220,24 +3216,24 @@ func TestSolveIncremental(t *testing.T) {
 		for range n {
 			s.NewVar()
 		}
-		for part := 1; part <= 4; part++ {
-			@<Add clauses up to |part|/4 and solve with random assumptions@>
-		}
+		for part := 1; part <= 4; part++ @<Add clauses up to |part|/4 and solve with random assumptions@>
 		@<Solve without assumptions and compare with the original's answer@>
 	}
 }
 
 @ @<Add clauses up to |part|/4 and solve with random assumptions@>=
-cls := all[:len(all)*part/4]
-for _, c := range all[len(all)*(part-1)/4 : len(cls)] {
-	s.AddClause(c...)
+{
+	cls := all[:len(all)*part/4]
+	for _, c := range all[len(all)*(part-1)/4 : len(cls)] {
+		s.AddClause(c...)
+	}
+	asm := []Lit{randomLit(rng, n), randomLit(rng, n), randomLit(rng, n)}
+	st, err := s.Solve(context.Background(), asm...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkAnswer(t, s, st, cls, asm, func(units []Lit) bool { return freshSat(t, n, cls, units) })
 }
-asm := []Lit{randomLit(rng, n), randomLit(rng, n), randomLit(rng, n)}
-st, err := s.Solve(context.Background(), asm...)
-if err != nil {
-	t.Fatal(err)
-}
-checkAnswer(t, s, st, cls, asm, func(units []Lit) bool { return freshSat(t, n, cls, units) })
 
 @ @<Solve without assumptions and compare with the original's answer@>=
 want := Unknown
@@ -3335,20 +3331,20 @@ func solveSolver(t *testing.T, s *Solver, opts string, want Status, wantErr erro
 		t.Errorf("[%s] %v, %v, but should be %v, %v", opts, st, err, want, wantErr)
 		return
 	}
-	if st == Sat {
-		@<Check that the solution satisfies every clause@>
-	}
+	if st == Sat @<Check that the solution satisfies every clause@>
 }
 
 @ @<Check that the solution satisfies every clause@>=
-for c := range s.Clauses() {
-	ok := false
-	for _, l := range c {
-		ok = ok || s.Value(l)
-	}
-	if !ok {
-		t.Errorf("[%s] the solution does not satisfy clause %v", opts, c)
-		return
+{
+	for c := range s.Clauses() {
+		ok := false
+		for _, l := range c {
+			ok = ok || s.Value(l)
+		}
+		if !ok {
+			t.Errorf("[%s] the solution does not satisfy clause %v", opts, c)
+			return
+		}
 	}
 }
 

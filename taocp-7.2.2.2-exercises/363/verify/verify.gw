@@ -75,27 +75,13 @@ import (
 
 func main() {
 	@<Read the command line@>
-	if on("trail") {
-		@<Check part (a) against Algorithm C@>
-	}
-	if on("weights") {
-		@<Check parts (b) and (e)@>
-	}
-	if on("stable") {
-		@<Check part (c)@>
-	}
-	if on("climb") {
-		@<Check parts (d) and (f)@>
-	}
-	if on("lattice") {
-		@<Check parts (h) and (i), and the lattice of part (d)@>
-	}
-	if on("sum") {
-		@<Check the identity of part (j)@>
-	}
-	if on("horn") {
-		@<Check the construction of part (g)@>
-	}
+	if on("trail") @<Check part (a) against Algorithm C@>
+	if on("weights") @<Check parts (b) and (e)@>
+	if on("stable") @<Check part (c)@>
+	if on("climb") @<Check parts (d) and (f)@>
+	if on("lattice") @<Check parts (h) and (i), and the lattice of part (d)@>
+	if on("sum") @<Check the identity of part (j)@>
+	if on("horn") @<Check the construction of part (g)@>
 	@<Say how it went@>
 }
 
@@ -330,17 +316,19 @@ $W(***)=p_1p_2p_3$, and $W(x)=0$ otherwise---so all three variables are
 constrained in the one solution, and the empty assignment is the only other
 stable one.
 @<Check parts (b) and (e)@>=
-fmt.Println("363(b). the weights of the clauses F of (1)")
-b := newCtx(parseFam(3, "12' 23 1'3' 1'2'3"))
-ok := b.weight(b.code("001")).String() == "1" &&
-	b.weight(b.code("***")).String() == "p1p2p3"
-for a := 0; a < b.nA; a++ {
-	if a != b.code("001") && a != b.code("***") && !b.weight(a).zero {
-		ok = false
+{
+	fmt.Println("363(b). the weights of the clauses F of (1)")
+	b := newCtx(parseFam(3, "12' 23 1'3' 1'2'3"))
+	ok := b.weight(b.code("001")).String() == "1" &&
+		b.weight(b.code("***")).String() == "p1p2p3"
+	for a := 0; a < b.nA; a++ {
+		if a != b.code("001") && a != b.code("***") && !b.weight(a).zero {
+			ok = false
+		}
 	}
+	claim(ok, "W(001) = 1, W(***) = p1p2p3, and every other weight is 0")
+	@<Check the table of part (e)@>
 }
-claim(ok, "W(001) = 1, W(***) = p1p2p3, and every other weight is 0")
-@<Check the table of part (e)@>
 
 @ Part~(e) asks for the weights when the only clause is $123$. The answer gives
 them as a table with a row for each value of $x_1$ and a column for each value
@@ -396,23 +384,25 @@ func (c *ctx) consistent(a int) bool {
 }
 
 @ @<Check part (c)@>=
-fmt.Println("363(c). complementing or erasing one value")
-var n3, bad1, bad2, bad3 int
-sweep(4, reps, func(c *ctx) {
-	for a := 0; a < c.nA; a++ {
-		for v := 1; v <= c.n; v++ {
-			if !c.isStable[a] || c.digit(a, v) != 1 {
-				continue
+{
+	fmt.Println("363(c). complementing or erasing one value")
+	var n3, bad1, bad2, bad3 int
+	sweep(4, reps, func(c *ctx) {
+		for a := 0; a < c.nA; a++ {
+			for v := 1; v <= c.n; v++ {
+				if !c.isStable[a] || c.digit(a, v) != 1 {
+					continue
+				}
+				n3++
+				@<Compare the three statements with unconstrainedness@>
 			}
-			n3++
-			@<Compare the three statements with unconstrainedness@>
 		}
-	}
-})
-claim(bad1 == 0, "(i) x' is consistent: %d cases, %d exceptions", n3, bad1)
-claim(bad3 == 0, "(iii) x'' is stable: %d exceptions", bad3)
-claim(bad2 > 0, "(ii) x' is stable: false, %d exceptions", bad2)
-@<Check the counterexample the answer gives@>
+	})
+	claim(bad1 == 0, "(i) x' is consistent: %d cases, %d exceptions", n3, bad1)
+	claim(bad3 == 0, "(iii) x'' is stable: %d exceptions", bad3)
+	claim(bad2 > 0, "(ii) x' is stable: false, %d exceptions", bad2)
+	@<Check the counterexample the answer gives@>
+}
 
 @ @<Compare the three statements with unconstrainedness@>=
 free := c.cons[a]&(1<<v) == 0
@@ -484,18 +474,20 @@ func (c *ctx) name(a int) string {
 clause is 123. The answer: all eight subsets of $\{1,\bar2,\bar3\}$ are stable
 except $\{\bar2,\bar3\}$, where $x_1$ is constrained, so seven remain.
 @<Check parts (d) and (f)@>=
-fmt.Println("363(d). climbing to {1,2',3'} with the single clause 123")
-d := newCtx(parseFam(3, "123"))
-target := d.code("100")
-seen, got := d.below(target), 0
-for a := 0; a < d.nA; a++ {
-	if seen[a] {
-		got++
+{
+	fmt.Println("363(d). climbing to {1,2',3'} with the single clause 123")
+	d := newCtx(parseFam(3, "123"))
+	target := d.code("100")
+	seen, got := d.below(target), 0
+	for a := 0; a < d.nA; a++ {
+		if seen[a] {
+			got++
+		}
 	}
+	claim(got == 7 && !d.isStable[d.code("*00")],
+		"seven of the eight subsets, all but {2',3'}, which is not stable")
+	@<Check the twelve sets of part (f)@>
 }
-claim(got == 7 && !d.isStable[d.code("*00")],
-	"seven of the eight subsets, all but {2',3'}, which is not stable")
-@<Check the twelve sets of part (f)@>
 
 @ Part~(f) wants clauses whose $L\sqsubseteq\{1,2,3,4,5\}$ are twelve given
 sets. The answer offers $\{\bar1\bar23\bar4\bar5,\bar14,\bar25,\bar34\bar5,
@@ -550,23 +542,25 @@ func (c *ctx) meet(a, b int) int {
 }
 
 @ @<Check parts (h) and (i), and the lattice of part (d)@>=
-fmt.Println("363(h,i). intersections of stable assignments")
-var nh, badH, badI int
-sweep(4, reps, func(c *ctx) {
-	for a := 0; a < c.nA; a++ {
-		if !c.isStable[a] {
-			continue
+{
+	fmt.Println("363(h,i). intersections of stable assignments")
+	var nh, badH, badI int
+	sweep(4, reps, func(c *ctx) {
+		for a := 0; a < c.nA; a++ {
+			if !c.isStable[a] {
+				continue
+			}
+			@<Check part (h) at |a|@>
 		}
-		@<Check part (h) at |a|@>
-	}
-})
-sweep(4, reps/50, func(c *ctx) {
-	@<Check part (i) at every target@>
-})
-claim(badH == 0, "(h) holds: %d pairs one step below a stable L, %d exceptions",
-	nh, badH)
-claim(badI == 0, "(i) holds: %d exceptions", badI)
-@<Look at the lattice that part (d) mentions@>
+	})
+	sweep(4, reps/50, func(c *ctx) {
+		@<Check part (i) at every target@>
+	})
+	claim(badH == 0, "(h) holds: %d pairs one step below a stable L, %d exceptions",
+		nh, badH)
+	claim(badI == 0, "(i) holds: %d exceptions", badI)
+	@<Look at the lattice that part (d) mentions@>
+}
 
 @ @<Check part (h) at |a|@>=
 for v := 1; v <= c.n; v++ {
@@ -628,62 +622,62 @@ literal sets, which for these all-assigned-or-unassigned members is just
 isLattice, lowerSemi, modular := true, true, true
 join := map[[2]int]int{}
 for _, a := range elems {
-	for _, b := range elems {
-		@<Find the join of |a| and |b|@>
-	}
+	for _, b := range elems @<Find the join of |a| and |b|@>
 }
-if isLattice {
-	@<Test lower semimodularity and modularity@>
-}
+if isLattice @<Test lower semimodularity and modularity@>
 
 @ @<Find the join of |a| and |b|@>=
-best := -1
-for _, u := range elems {
-	if l7.meet(u, a) == a && l7.meet(u, b) == b {
-		if best < 0 || l7.meet(best, u) == u {
-			best = u
-		}
-	}
-}
-if best < 0 {
-	isLattice = false
-} else {
+{
+	best := -1
 	for _, u := range elems {
-		if l7.meet(u, a) == a && l7.meet(u, b) == b && l7.meet(best, u) != best {
-			isLattice = false
+		if l7.meet(u, a) == a && l7.meet(u, b) == b {
+			if best < 0 || l7.meet(best, u) == u {
+				best = u
+			}
 		}
 	}
-	join[[2]int{a, b}] = best
+	if best < 0 {
+		isLattice = false
+	} else {
+		for _, u := range elems {
+			if l7.meet(u, a) == a && l7.meet(u, b) == b && l7.meet(best, u) != best {
+				isLattice = false
+			}
+		}
+		join[[2]int{a, b}] = best
+	}
 }
 
 @ A lattice is lower semimodular when $a\lor b$ covering both $a$ and $b$
 forces $a$ and $b$ to cover $a\land b$; it is modular when
 $a\le c$ implies $a\lor(b\land c)=(a\lor b)\land c$.
 @<Test lower semimodularity and modularity@>=
-covers := func(u, v int) bool {
-	if u == v || l7.meet(u, v) != v {
-		return false
-	}
-	for _, w := range elems {
-		if w != u && w != v && l7.meet(u, w) == w && l7.meet(w, v) == v {
+{
+	covers := func(u, v int) bool {
+		if u == v || l7.meet(u, v) != v {
 			return false
 		}
-	}
-	return true
-}
-for _, a := range elems {
-	for _, b := range elems {
-		j, m := join[[2]int{a, b}], l7.meet(a, b)
-		if covers(j, a) && covers(j, b) && !(covers(a, m) && covers(b, m)) {
-			lowerSemi = false
-		}
-		for _, cc := range elems {
-			if l7.meet(a, cc) != a {
-				continue
+		for _, w := range elems {
+			if w != u && w != v && l7.meet(u, w) == w && l7.meet(w, v) == v {
+				return false
 			}
-			lhs := join[[2]int{a, l7.meet(b, cc)}]
-			if lhs != l7.meet(join[[2]int{a, b}], cc) {
-				modular = false
+		}
+		return true
+	}
+	for _, a := range elems {
+		for _, b := range elems {
+			j, m := join[[2]int{a, b}], l7.meet(a, b)
+			if covers(j, a) && covers(j, b) && !(covers(a, m) && covers(b, m)) {
+				lowerSemi = false
+			}
+			for _, cc := range elems {
+				if l7.meet(a, cc) != a {
+					continue
+				}
+				lhs := join[[2]int{a, l7.meet(b, cc)}]
+				if lhs != l7.meet(join[[2]int{a, b}], cc) {
+					modular = false
+				}
 			}
 		}
 	}
@@ -713,23 +707,25 @@ func (t term) value(p []float64) float64 {
 }
 
 @ @<Check the identity of part (j)@>=
-fmt.Println("363(j). the sum of the weights below a stable assignment")
-var nj, badJ int
-rng := rand.New(rand.NewPCG(seed, 363))
-sweep(4, reps/4, func(c *ctx) {
-	p := make([]float64, c.n+1)
-	for v := 1; v <= c.n; v++ {
-		p[v] = rng.Float64()
-	}
-	for a := 0; a < c.nA; a++ {
-		if !c.isStable[a] {
-			continue
+{
+	fmt.Println("363(j). the sum of the weights below a stable assignment")
+	var nj, badJ int
+	rng := rand.New(rand.NewPCG(seed, 363))
+	sweep(4, reps/4, func(c *ctx) {
+		p := make([]float64, c.n+1)
+		for v := 1; v <= c.n; v++ {
+			p[v] = rng.Float64()
 		}
-		nj++
-		@<Compare the sum below |a| with the product of its $p$'s@>
-	}
-})
-claim(badJ == 0, "%d stable assignments, %d where the identity fails", nj, badJ)
+		for a := 0; a < c.nA; a++ {
+			if !c.isStable[a] {
+				continue
+			}
+			nj++
+			@<Compare the sum below |a| with the product of its $p$'s@>
+		}
+	})
+	claim(badJ == 0, "%d stable assignments, %d where the identity fails", nj, badJ)
+}
 
 @ @<Compare the sum below |a| with the product of its $p$'s@>=
 sum := 0.0
@@ -793,9 +789,11 @@ $k\in L$ instead gives the implication
 $\bigwedge_{k\in L}x_k\Rightarrow x_l$, which makes $L$ unstable exactly as
 wanted. The program builds both and compares.
 @<Check the construction of part (g)@>=
-fmt.Println("363(g). definite Horn clauses for a family of sets")
-@<Try both readings on the family of part (f)@>
-@<Try both readings on random families@>
+{
+	fmt.Println("363(g). definite Horn clauses for a family of sets")
+	@<Try both readings on the family of part (f)@>
+	@<Try both readings on random families@>
+}
 
 @ @<Try both readings on the family of part (f)@>=
 ell := map[uint32]bool{}
@@ -978,19 +976,21 @@ func trailStable(f fam, trail []sat.Lit) bool {
 answers common, and the van der Waerden clauses that open the section, which
 are unsatisfiable for $n\ge9$ and make Algorithm C work.
 @<Check part (a) against Algorithm C@>=
-fmt.Println("363(a). the trail whenever Algorithm C decides")
-var runs, decisions, unstable int
-rt := rand.New(rand.NewPCG(seed, 5))
-for i := 0; i < reps/20; i++ {
-	@<Make a random 3SAT problem@>
-	@<Solve it, watching every decision@>
+{
+	fmt.Println("363(a). the trail whenever Algorithm C decides")
+	var runs, decisions, unstable int
+	rt := rand.New(rand.NewPCG(seed, 5))
+	for i := 0; i < reps/20; i++ {
+		@<Make a random 3SAT problem@>
+		@<Solve it, watching every decision@>
+	}
+	for n := 9; n <= 20; n++ {
+		f := waerden(n)
+		@<Solve it, watching every decision@>
+	}
+	claim(unstable == 0, "%d runs, %d decisions, %d unstable trails",
+		runs, decisions, unstable)
 }
-for n := 9; n <= 20; n++ {
-	f := waerden(n)
-	@<Solve it, watching every decision@>
-}
-claim(unstable == 0, "%d runs, %d decisions, %d unstable trails",
-	runs, decisions, unstable)
 
 @ @<Make a random 3SAT problem@>=
 n := 12 + rt.IntN(12)

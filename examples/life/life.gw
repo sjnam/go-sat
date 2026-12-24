@@ -103,9 +103,7 @@ aren't allowed to give birth there.
 @<Express the rules of Life as clauses, for every generation@>=
 for t := 0; t < *k; t++ {
 	for i := -1; i <= H; i++ {
-		for j := -1; j <= W; j++ {
-			@<Relate the next state of cell $(i,j)$ to its neighborhood@>
-		}
+		for j := -1; j <= W; j++ @<Relate the next state of cell $(i,j)$ to its neighborhood@>
 	}
 }
 
@@ -113,50 +111,52 @@ for t := 0; t < *k; t++ {
 of the middle cell among them, or $-1$ if it isn't there.
 
 @<Relate the next state of cell $(i,j)$ to its neighborhood@>=
-var nb []sat.Lit
-center := -1
-for di := -1; di <= 1; di++ {
-	for dj := -1; dj <= 1; dj++ {
-		if l, st := cellAt(t, i+di, j+dj); st < 0 {
-			if di == 0 && dj == 0 {
-				center = len(nb)
+{
+	var nb []sat.Lit
+	center := -1
+	for di := -1; di <= 1; di++ {
+		for dj := -1; dj <= 1; dj++ {
+			if l, st := cellAt(t, i+di, j+dj); st < 0 {
+				if di == 0 && dj == 0 {
+					center = len(nb)
+				}
+				nb = append(nb, l)
 			}
-			nb = append(nb, l)
 		}
 	}
-}
-y, yst := cellAt(t+1, i, j)
-for a := 0; a < 1<<len(nb); a++ {
-	@<Compute the next state for assignment |a|, and add a clause@>
+	y, yst := cellAt(t+1, i, j)
+	for a := 0; a < 1<<len(nb); a++ @<Compute the next state for assignment |a|, and add a clause@>
 }
 
 @ Bit $b$ of assignment |a| is the value of |nb[b]|.
 
 @<Compute the next state for assignment |a|, and add a clause@>=
-live := bits.OnesCount(uint(a))
-alive := center >= 0 && a>>center&1 == 1
-if alive {
-	live--
-}
-next := live == 3 || alive && live == 2
-if yst >= 0 && next == (yst == 1) {
-	continue
-}
-c := make([]sat.Lit, 0, len(nb)+1)
-for b, l := range nb {
-	if a>>b&1 == 1 {
-		l = l.Not()
+{
+	live := bits.OnesCount(uint(a))
+	alive := center >= 0 && a>>center&1 == 1
+	if alive {
+		live--
 	}
-	c = append(c, l)
-}
-if yst < 0 {
-	if !next {
-		y = y.Not()
+	next := live == 3 || alive && live == 2
+	if yst >= 0 && next == (yst == 1) {
+		continue
 	}
-	c = append(c, y)
-	y, _ = cellAt(t+1, i, j)
+	c := make([]sat.Lit, 0, len(nb)+1)
+	for b, l := range nb {
+		if a>>b&1 == 1 {
+			l = l.Not()
+		}
+		c = append(c, l)
+	}
+	if yst < 0 {
+		if !next {
+			y = y.Not()
+		}
+		c = append(c, y)
+		y, _ = cellAt(t+1, i, j)
+	}
+	s.AddClause(c...)
 }
-s.AddClause(c...)
 
 @* Solving.
 If there's a solution, we draw the board of every generation, and run forward one generation at

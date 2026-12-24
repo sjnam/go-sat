@@ -80,21 +80,13 @@ import (
 
 func main() {
 	@<Read the command line@>
-	if on("prop") {
-		@<Check exercise 442@>
-	}
-	if on("hier") {
-		@<Check exercise 443@>
-	}
-	if on("slur") {
-		@<Check exercise 444@>
-	}
+	if on("prop") @<Check exercise 442@>
+	if on("hier") @<Check exercise 443@>
+	if on("slur") @<Check exercise 444@>
 	if on("honest") {
 		@<Check the honesty test of page 289@>
 	}
-	if on("oracle") {
-		@<Check the tables against the {\tt sat} package@>
-	}
+	if on("oracle") @<Check the tables against the {\tt sat} package@>
 	@<Say how it went@>
 }
 
@@ -527,20 +519,22 @@ var (
 Parts (a) through (d) are statements about all families, so they are checked on
 thousands of random ones, at every partial assignment and every level.
 @<Check exercise 442@>=
-fmt.Println("442. kth order propagation")
-var nfam, badUP, badFLE, badC, badD, badLemma int
-sweep(4, reps, 5, func(c *ctx) {
-	nfam++
-	for a := 0; a < c.nA; a++ {
-		@<Compare level one with unit propagation@>
-		@<Compare level two with failed literal elimination@>
-		@<Check the implications of parts (c) and (d)@>
-	}
-	@<Check the lemma that part (e) rests on@>
-})
-@<Report on parts (a) through (e)@>
-@<Work out $L_k$ of the clauses $R$ and $R'$@>
-@<Run the procedure of part (f)@>
+{
+	fmt.Println("442. kth order propagation")
+	var nfam, badUP, badFLE, badC, badD, badLemma int
+	sweep(4, reps, 5, func(c *ctx) {
+		nfam++
+		for a := 0; a < c.nA; a++ {
+			@<Compare level one with unit propagation@>
+			@<Compare level two with failed literal elimination@>
+			@<Check the implications of parts (c) and (d)@>
+		}
+		@<Check the lemma that part (e) rests on@>
+	})
+	@<Report on parts (a) through (e)@>
+	@<Work out $L_k$ of the clauses $R$ and $R'$@>
+	@<Run the procedure of part (f)@>
+}
 
 @ Unit propagation either reaches the empty clause or it doesn't. In the second
 case its closure is exactly $L_1$; in the first case $\vdash_1\epsilon$ holds,
@@ -702,9 +696,7 @@ switch {
 case dead != c.lev[k].contra[0]:
 	badDead++
 case dead:
-	if c.lev[k].derive[0] != c.free[0] {
-		@<Count where the parenthesis of part (f) fails@>
-	}
+	if c.lev[k].derive[0] != c.free[0] @<Count where the parenthesis of part (f) fails@>
 case got != c.lev[k].derive[0]:
 	badOrder++
 }
@@ -729,10 +721,12 @@ claim(unprimed[1] == 0 && unprimed[2] == 0 && unprimed[3] > 0,
 		"k = 1 or 2, in the %d runs above", unprimed[3], nord)
 
 @ @<Count where the parenthesis of part (f) fails@>=
-if k == 1 {
-	atOne++
-} else {
-	atTwo++
+{
+	if k == 1 {
+		atOne++
+	} else {
+		atTwo++
+	}
 }
 
 @ The bound $O(n^{2k-1}m)$ is the cost of $n$ rounds of $2n$ calls on
@@ -883,11 +877,13 @@ func witness(k int, uc bool) fam {
 }
 
 @ @<Check exercise 443@>=
-fmt.Println("443. a hierarchy of hardness")
-@<Check the witnesses for strictness@>
-@<Check parts (b), (c), and (d) on every small family@>
-@<Check part (e), and find the smallest counterexamples@>
-@<Place the clauses R' in the hierarchy@>
+{
+	fmt.Println("443. a hierarchy of hardness")
+	@<Check the witnesses for strictness@>
+	@<Check parts (b), (c), and (d) on every small family@>
+	@<Check part (e), and find the smallest counterexamples@>
+	@<Place the clauses R' in the hierarchy@>
+}
 
 @ @<Check the witnesses for strictness@>=
 e := newCtx(fam{n: 1})
@@ -1054,10 +1050,12 @@ func (c *ctx) renamableHorn() bool {
 }
 
 @ @<Check exercise 444@>=
-fmt.Println("444. the SLUR algorithm")
-@<Check the four clauses of part (b)@>
-@<Check parts (a) and (c) on every small family@>
-@<Check the interleaving of part (d)@>
+{
+	fmt.Println("444. the SLUR algorithm")
+	@<Check the four clauses of part (b)@>
+	@<Check parts (a) and (c) on every small family@>
+	@<Check the interleaving of part (d)@>
+}
 
 @ Part~(b) wants four clauses on three variables that SLUR always calls `sat'
 although they are not renamable Horn clauses; the answer offers
@@ -1406,20 +1404,20 @@ Three things are checked at once: the verdict; that a reported model really
 satisfies the clauses and respects the assumptions; and that the assumptions
 |Failed| blames are enough by themselves to make the clauses unsatisfiable.
 @<Check the tables against the {\tt sat} package@>=
-fmt.Println("the sat package, asked the same questions")
-var ncall, badVerdict, badModel, badFailed int
-sweep(5, reps/3, 1, func(c *ctx) {
-	s := c.solver()
-	for a := 0; a < c.nA; a++ {
-		@<Ask the package about one partial assignment@>
-	}
-})
-claim(badVerdict == 0, "%d calls with assumptions, %d disagreements about "+
-	"satisfiability", ncall, badVerdict)
-claim(badModel == 0, "every model satisfies the clauses and the assumptions: "+
-	"%d exceptions", badModel)
-claim(badFailed == 0, "every failed set is by itself unsatisfiable: "+
-	"%d exceptions", badFailed)
+{
+	fmt.Println("the sat package, asked the same questions")
+	var ncall, badVerdict, badModel, badFailed int
+	sweep(5, reps/3, 1, func(c *ctx) {
+		s := c.solver()
+		for a := 0; a < c.nA; a++ @<Ask the package about one partial assignment@>
+	})
+	claim(badVerdict == 0, "%d calls with assumptions, %d disagreements about "+
+		"satisfiability", ncall, badVerdict)
+	claim(badModel == 0, "every model satisfies the clauses and the assumptions: "+
+		"%d exceptions", badModel)
+	claim(badFailed == 0, "every failed set is by itself unsatisfiable: "+
+		"%d exceptions", badFailed)
+}
 
 @ @<Functions@>=
 func (c *ctx) solver() *sat.Solver {
@@ -1448,36 +1446,36 @@ func (c *ctx) lit(l int) sat.Lit {
 }
 
 @ @<Ask the package about one partial assignment@>=
-var asm []sat.Lit
-for v := 1; v <= c.n; v++ {
-	if d := c.digit(a, v); d != 0 {
-		asm = append(asm, c.lit(lit(v, d == 1)))
+{
+	var asm []sat.Lit
+	for v := 1; v <= c.n; v++ {
+		if d := c.digit(a, v); d != 0 {
+			asm = append(asm, c.lit(lit(v, d == 1)))
+		}
 	}
-}
-st, err := s.Solve(context.Background(), asm...)
-ncall++
-if err != nil || (st == sat.Unsat) != c.unsat[a] {
-	badVerdict++
-	continue
-}
-if st == sat.Sat {
-	@<Check the model@>
-} else {
-	@<Check the failed assumptions@>
+	st, err := s.Solve(context.Background(), asm...)
+	ncall++
+	if err != nil || (st == sat.Unsat) != c.unsat[a] {
+		badVerdict++
+		continue
+	}
+	if st == sat.Sat @<Check the model@>@/ else @<Check the failed assumptions@>
 }
 
 @ @<Check the model@>=
-var tm uint32
-for v := 1; v <= c.n; v++ {
-	tm |= 1 << lit(v, s.Value(c.lits[v]))
-}
-if tm&c.fmask[a] != 0 {
-	badModel++
-}
-for _, cl := range c.f.cl {
-	if cl&tm == 0 {
+{
+	var tm uint32
+	for v := 1; v <= c.n; v++ {
+		tm |= 1 << lit(v, s.Value(c.lits[v]))
+	}
+	if tm&c.fmask[a] != 0 {
 		badModel++
-		break
+	}
+	for _, cl := range c.f.cl {
+		if cl&tm == 0 {
+			badModel++
+			break
+		}
 	}
 }
 
@@ -1485,19 +1483,21 @@ for _, cl := range c.f.cl {
 means the clauses are unsatisfiable on their own. Either way, restricting by
 just those literals must leave an unsatisfiable family.
 @<Check the failed assumptions@>=
-b := 0
-for _, l := range s.Failed() {
-	v := l.Var()
-	if v < 1 || v > c.n {
-		b = -1
-		break
+{
+	b := 0
+	for _, l := range s.Failed() {
+		v := l.Var()
+		if v < 1 || v > c.n {
+			b = -1
+			break
+		}
+		if b = c.assign(b, lit(v, !l.IsNeg())); b < 0 {
+			break
+		}
 	}
-	if b = c.assign(b, lit(v, !l.IsNeg())); b < 0 {
-		break
+	if b < 0 || !c.unsat[b] {
+		badFailed++
 	}
-}
-if b < 0 || !c.unsat[b] {
-	badFailed++
 }
 
 @* Random and exhaustive families.

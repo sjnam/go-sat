@@ -456,33 +456,29 @@ from left to right. That fact will help us significantly when we test for subsum
 or compute resolvents.
 
 @<Finish building the cell data structures@>=
-for l = 2; l < litHeadTop; l++ {
-	@<Set the |up| links for |l| and the |left| links of its cells@>
-}
-for c = l; c < clsHeadTop; c++ {
-	@<Set the |right| links for |c|, and its signature and size@>
-}
+for l = 2; l < litHeadTop; l++ @<Set the |up| links for |l| and the |left| links of its cells@>
+for c = l; c < clsHeadTop; c++ @<Set the |right| links for |c|, and its signature and size@>
 
 @ When the head of a |for| loop in the original charges a mem on every iteration, we increase
 |mems| in the post statement of \GO/'s |for|.
 
 @<Set the |up| links for |l| and the |left| links of its cells@>=
-for j, k, sz = l, mem[l].down, 0; k >= litHeadTop; mems, j, k = mems+1, k, mem[k].down {
-	mems++; mem[k].up = j
-	mems++; c = mem[k].cls
-	mems += 3; mem[k].left = mem[c].left; mem[c].left = k
-	sz++
-}
-if k != l {
-	panic("sat: this can't happen (lit init)")
-}
-mems++; mem[l].lit = sz; mem[l].cls = 0
-mems++; mem[l].up = j
-if sz == 0 {
-	w = l
-	@<Set literal |w| to |false| unless it's already set@>
-} else {
-	@<Set |litsig(l)|@>
+{
+	for j, k, sz = l, mem[l].down, 0; k >= litHeadTop; mems, j, k = mems+1, k, mem[k].down {
+		mems++; mem[k].up = j
+		mems++; c = mem[k].cls
+		mems += 3; mem[k].left = mem[c].left; mem[c].left = k
+		sz++
+	}
+	if k != l {
+		panic("sat: this can't happen (lit init)")
+	}
+	mems++; mem[l].lit = sz; mem[l].cls = 0
+	mems++; mem[l].up = j
+	if sz == 0 {
+		w = l
+		@<Set literal |w| to |false| unless it's already set@>
+	} else @<Set |litsig(l)|@>
 }
 
 @ Two bits are set in each signature, because Knuth's experiments showed that this policy
@@ -490,32 +486,36 @@ was almost always better than to use a single bit. He assumes that it costs four
 to generate 31 new random bits.
 
 @<Set |litsig(l)|@>=
-if rbits < 0x40 {
-	mems += 4; rbits = uint32(rng.Next()) | 1<<30
+{
+	if rbits < 0x40 {
+		mems += 4; rbits = uint32(rng.Next()) | 1<<30
+	}
+	mems++; mem[l].sig = 1 << (rbits & 0x3f)
+	rbits >>= 6
+	if rbits < 0x40 {
+		mems += 4; rbits = uint32(rng.Next()) | 1<<30
+	}
+	mems++; mem[l].sig |= 1 << (rbits & 0x3f)
+	rbits >>= 6
 }
-mems++; mem[l].sig = 1 << (rbits & 0x3f)
-rbits >>= 6
-if rbits < 0x40 {
-	mems += 4; rbits = uint32(rng.Next()) | 1<<30
-}
-mems++; mem[l].sig |= 1 << (rbits & 0x3f)
-rbits >>= 6
 
 @ @<Set the |right| links for |c|, and its signature and size@>=
-bits = 0
-for j, k, sz = c, mem[c].left, 0; k >= clsHeadTop; mems, j, k = mems+1, k, mem[k].left {
-	mems++; mem[k].right = j
-	mems++; w = mem[k].lit
-	mems++; bits |= mem[w].sig
-	sz++
-}
-if k != c {
-	panic("sat: this can't happen (cls init)")
-}
-mems++; mem[c].cls = sz; mem[c].lit = 0
-mems += 2; mem[c].sig = bits; mem[c].right = j
-if sz <= 1 {
-	@<Force literal |w| to be true@>
+{
+	bits = 0
+	for j, k, sz = c, mem[c].left, 0; k >= clsHeadTop; mems, j, k = mems+1, k, mem[k].left {
+		mems++; mem[k].right = j
+		mems++; w = mem[k].lit
+		mems++; bits |= mem[w].sig
+		sz++
+	}
+	if k != c {
+		panic("sat: this can't happen (cls init)")
+	}
+	mems++; mem[c].cls = sz; mem[c].lit = 0
+	mems += 2; mem[c].sig = bits; mem[c].right = j
+	if sz <= 1 {
+		@<Force literal |w| to be true@>
+	}
 }
 
 @ A unit clause has arisen, with |w| as its only literal. We assume that the variable of |w|
@@ -726,9 +726,7 @@ for mems, pp = mems+1, mem[l].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp]
 	@<If |c| is contained in |cc|, make |l<=ll|@>
 	if l > ll {
 		subFalse++
-	} else {
-		@<Remove the subsumed clause |cc|@>
-	}
+	} else @<Remove the subsumed clause |cc|@>
 }
 
 @ @<Choose a literal $l\in c$ on which to branch@>=
@@ -776,13 +774,15 @@ for l < ll {
 }
 
 @ @<Remove the subsumed clause |cc|@>=
-subTotal++
-for mems, p = mems+1, mem[cc].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
-	mems++; w = mem[p].lit
-	@<Detach cell |p| from its vertical list, and see if |w| has disappeared@>
+{
+	subTotal++
+	for mems, p = mems+1, mem[cc].right; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
+		mems++; w = mem[p].lit
+		@<Detach cell |p| from its vertical list, and see if |w| has disappeared@>
+	}
+	mems++; mem[mem[cc].right].left = avail; avail = mem[cc].left
+	mems++; mem[cc].cls = 0; clausesGone++
 }
-mems++; mem[mem[cc].right].left = avail; avail = mem[cc].left
-mems++; mem[cc].cls = 0; clausesGone++
 
 @ At this point the original detaches a cell before looking at its literal, while we look at
 the literal first. (That's the order in which the original deletes the clauses
@@ -805,9 +805,7 @@ remove $\bar u$ from~$C'$. The technique is due to E\'en and Biere. The literal 
 mems += 3; sz, bits, v = mem[c].cls, mem[c].sig, mem[c].left
 for mems, vv = mems+1, v; vv >= clsHeadTop; mems, vv = mems+1, mem[vv].left {
 	mems++; u = mem[vv].lit
-	if specialcase != 0 {
-		@<Reject |u| unless it fills special conditions@>
-	}
+	if specialcase != 0 @<Reject |u| unless it fills special conditions@>
 	mems++; ubits = bits &^ mem[u].sig
 	for mems, pp = mems+1, mem[u^1].down; pp >= litHeadTop; mems, pp = mems+1, mem[pp].down {
 		strTries++
@@ -823,9 +821,7 @@ for mems, vv = mems+1, v; vv >= clsHeadTop; mems, vv = mems+1, mem[vv].left {
 		@<If |c| is contained in |cc|, except for~|u|, make |l<=ll|@>
 		if l > ll {
 			strFalse++
-		} else {
-			@<Remove $\bar u$ from |cc|@>
-		}
+		} else @<Remove $\bar u$ from |cc|@>
 	}
 }
 
@@ -857,31 +853,33 @@ signature from the literals on either side of it. The original touches all the l
 that it meets along the way.
 
 @<Remove $\bar u$ from |cc|@>=
-ccbits = 0
-strTotal++
-for mems, p = mems+1, mem[cc].right; ; mems, p = mems+1, mem[p].right {
-	mems++; w = mem[p].lit
-	mems++; vmem[w>>1].stable = 0
-	if w == u^1 {
-		break
+{
+	ccbits = 0
+	strTotal++
+	for mems, p = mems+1, mem[cc].right; ; mems, p = mems+1, mem[p].right {
+		mems++; w = mem[p].lit
+		mems++; vmem[w>>1].stable = 0
+		if w == u^1 {
+			break
+		}
+		mems++; ccbits |= mem[w].sig
 	}
-	mems++; ccbits |= mem[w].sig
-}
-mems += 2; mem[w].lit--
-if mem[w].lit == 0 {
-	@<Set literal |w| to |false| unless it's already set@>
-}
-@<Detach cell |p| from both of its lists and free it@>
-for p = q; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
-	mems++; q = mem[p].lit
-	mems++; vmem[q>>1].stable = 0
-	mems++; ccbits |= mem[q].sig
-}
-mems++; mem[cc].sig = ccbits
-@<Decrease |size(cc)|@>
-mems++
-if cmem[cc-litHeadTop].link == 0 {
-	mems++; cmem[cc-litHeadTop].link = strengthened; strengthened = cc
+	mems += 2; mem[w].lit--
+	if mem[w].lit == 0 {
+		@<Set literal |w| to |false| unless it's already set@>
+	}
+	@<Detach cell |p| from both of its lists and free it@>
+	for p = q; p >= clsHeadTop; mems, p = mems+1, mem[p].right {
+		mems++; q = mem[p].lit
+		mems++; vmem[q>>1].stable = 0
+		mems++; ccbits |= mem[q].sig
+	}
+	mems++; mem[cc].sig = ccbits
+	@<Decrease |size(cc)|@>
+	mems++
+	if cmem[cc-litHeadTop].link == 0 {
+		mems++; cmem[cc-litHeadTop].link = strengthened; strengthened = cc
+	}
 }
 
 @ After this step, |q| is the right neighbor of |p|.
@@ -970,9 +968,7 @@ for u+uu != 0 {
 		@<Move |v| left@>
 		@<Move |vv| left@>
 	} else if u == uu^1 {
-		if u != l {
-			@<Return a tautology@>
-		}
+		if u != l @<Return a tautology@>
 		@<Move |v| left@>
 		@<Move |vv| left@>
 	} else if u > uu {
@@ -1028,11 +1024,13 @@ if avail != 0 {
 }
 
 @ @<Return a tautology@>=
-if p != 1 {
-	mems += 2; mem[p].left = avail; avail = mem[1].left
+{
+	if p != 1 {
+		mems += 2; mem[p].left = avail; avail = mem[1].left
+	}
+	p = 0
+	break
 }
-p = 0
-break
 
 @ E\'en and Biere noticed that important simplifications are possible when $x$ is fully
 determined by other variables. Suppose we can partition the clauses
@@ -1061,9 +1059,7 @@ if stbits != 0 {
 	for mems, p = mems+1, mem[ll].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
 		mems++; c = mem[p].cls
 		mems++
-		if mem[c].sig&^stbits == 0 {
-			@<If the complements of all other literals in |c| are stamped, set |beta0=c| and |break|@>
-		}
+		if mem[c].sig&^stbits == 0 @<If the complements of all other literals in |c| are stamped, set |beta0=c| and |break|@>
 	}
 }
 if beta0 != 0 {
@@ -1085,18 +1081,20 @@ for mems, p = mems+1, mem[l].down; p >= litHeadTop; mems, p = mems+1, mem[p].dow
 }
 
 @ @<If the complements of all other literals in |c| are stamped, set |beta0=c| and |break|@>=
-for mems, q = mems+1, mem[p].left; q != p; mems, q = mems+1, mem[q].left {
-	if q < clsHeadTop {
-		continue
+{
+	for mems, q = mems+1, mem[p].left; q != p; mems, q = mems+1, mem[q].left {
+		if q < clsHeadTop {
+			continue
+		}
+		mems += 2
+		if lmem[mem[q].lit^1] != stamp {
+			break
+		}
 	}
-	mems += 2
-	if lmem[mem[q].lit^1] != stamp {
+	if q == p {
+		beta0 = c
 		break
 	}
-}
-if q == p {
-	beta0 = c
-	break
 }
 
 @ @<Stamp the literals of clause |beta0|@>=
@@ -1171,9 +1169,7 @@ for mems, alf = mems+1, mem[l].down; alf >= litHeadTop; mems, alf = mems+1, mem[
 			mems++; mem[p].left = 0
 			mems += 2; mem[lastNew].down = mem[1].left
 			mems++; lastNew = mem[1].left; mem[lastNew].right = p
-			if clausesSaved--; clausesSaved < 0 {
-				@<Discard the new resolvents and |goto elimDone|@>
-			}
+			if clausesSaved--; clausesSaved < 0 @<Discard the new resolvents and |goto elimDone|@>
 		}
 	}
 }
@@ -1199,13 +1195,15 @@ if beta0 == 0 {
 @ Too bad: We found more resolvents than the clauses they would replace.
 
 @<Discard the new resolvents and |goto elimDone|@>=
-for mems, p = mems+1, mem[0].down; ; mems, p = mems+1, mem[p].down {
-	mems += 2; mem[mem[p].right].left = avail; avail = p
-	if p == lastNew {
-		break
+{
+	for mems, p = mems+1, mem[0].down; ; mems, p = mems+1, mem[p].down {
+		mems += 2; mem[mem[p].right].left = avail; avail = p
+		if p == lastNew {
+			break
+		}
 	}
+	goto elimDone
 }
-goto elimDone
 
 @ Here's one round of elimination. First we put the candidates into buckets according to
 their degree, which is the total number of clauses in which the variable occurs with
@@ -1293,23 +1291,23 @@ if beta0 != 0 {
 			flag = 0
 		}
 	}
-} else {
-	@<Put the clauses of the rarer literal, |v|, into the erp data@>
-}
+} else @<Put the clauses of the rarer literal, |v|, into the erp data@>
 
 @ @<Put the clauses of the rarer literal, |v|, into the erp data@>=
-mems++; k, v = mem[l].lit, l
-mems++
-if k > mem[ll].lit {
-	k, v = mem[ll].lit, ll
-}
-pre.erp = append(pre.erp, erpCell{Lit(v ^ 1), erpDef})
-for mems, p = mems+1, mem[v].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
-	flag := uint8(erpFirst)
-	for mems, q = mems+1, mem[p].right; q != p; mems, q = mems+1, mem[q].right {
-		if q >= clsHeadTop {
-			mems++; pre.erp = append(pre.erp, erpCell{Lit(mem[q].lit), flag})
-			flag = 0
+{
+	mems++; k, v = mem[l].lit, l
+	mems++
+	if k > mem[ll].lit {
+		k, v = mem[ll].lit, ll
+	}
+	pre.erp = append(pre.erp, erpCell{Lit(v ^ 1), erpDef})
+	for mems, p = mems+1, mem[v].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
+		flag := uint8(erpFirst)
+		for mems, q = mems+1, mem[p].right; q != p; mems, q = mems+1, mem[q].right {
+			if q >= clsHeadTop {
+				mems++; pre.erp = append(pre.erp, erpCell{Lit(mem[q].lit), flag})
+				flag = 0
+			}
 		}
 	}
 }
@@ -1424,43 +1422,41 @@ for l = 2; l < litHeadTop; l++ {
 		}
 	}
 	mems++
-	if mem[l].cls == round {
-		@<Update |newsize| info for |l|'s clauses@>
-	}
+	if mem[l].cls == round @<Update |newsize| info for |l|'s clauses@>
 }
 for c = litHeadTop; c < clsHeadTop; c++ {
 	mems++
 	if mem[c].cls != 0 {
-		if mem[c].lit < round {
-			@<Try to exploit clause |c|, which hasn't been used recently@>
-		}
+		if mem[c].lit < round @<Try to exploit clause |c|, which hasn't been used recently@>
 		mems++; cmem[c-litHeadTop].size = 0
 	}
 }
 
 @ @<Update |newsize| info for |l|'s clauses@>=
-for mems, p = mems+1, mem[l].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
-	mems++; c = mem[p].cls
-	mems += 2; cmem[c-litHeadTop].size += 4
-}
-for mems, p = mems+1, mem[l^1].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
-	mems++; c = mem[p].cls
-	mems += 2; cmem[c-litHeadTop].size |= 2
+{
+	for mems, p = mems+1, mem[l].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
+		mems++; c = mem[p].cls
+		mems += 2; cmem[c-litHeadTop].size += 4
+	}
+	for mems, p = mems+1, mem[l^1].down; p >= litHeadTop; mems, p = mems+1, mem[p].down {
+		mems++; c = mem[p].cls
+		mems += 2; cmem[c-litHeadTop].size |= 2
+	}
 }
 
 @ If all the literals of a clause have appeared in new clauses (that is, if
 $\lfloor|newsize|/4\rfloor$ equals the size), we try subsumption.
 
 @<Try to exploit clause |c|, which hasn't been used recently@>=
-mems++
-if mem[c].cls == cmem[c-litHeadTop].size>>2 {
-	@<Remove clauses subsumed by |c|@>
-	@<Clear the strengthened stack@>
-} else if cmem[c-litHeadTop].size&1 != 0 {
-	panic("sat: this can't happen (new clause not all new)")
-}
-if cmem[c-litHeadTop].size&3 != 0 {
-	@<Maybe try to strengthen with |c|@>
+{
+	mems++
+	if mem[c].cls == cmem[c-litHeadTop].size>>2 {
+		@<Remove clauses subsumed by |c|@>
+		@<Clear the strengthened stack@>
+	} else if cmem[c-litHeadTop].size&1 != 0 {
+		panic("sat: this can't happen (new clause not all new)")
+	}
+	if cmem[c-litHeadTop].size&3 != 0 @<Maybe try to strengthen with |c|@>
 }
 
 @ A new clause is used for strengthening without restriction. An old clause is used only when
@@ -1471,34 +1467,38 @@ result is a huge number, and |specialcase| becomes $-1$. Unsigned |uint32| arith
 gives us the same behavior.
 
 @<Maybe try to strengthen with |c|@>=
-switch {
-case cmem[c-litHeadTop].size&1 != 0:
-	specialcase = 0
-case cmem[c-litHeadTop].size>>2 < mem[c].cls-1:
-	specialcase = -1
-default:
-	specialcase = 1
-}
-if specialcase >= 0 {
-	@<Strengthen clauses that |c| can improve@>
-	@<Clear the strengthened stack@>
+{
+	switch {
+	case cmem[c-litHeadTop].size&1 != 0:
+		specialcase = 0
+	case cmem[c-litHeadTop].size>>2 < mem[c].cls-1:
+		specialcase = -1
+	default:
+		specialcase = 1
+	}
+	if specialcase >= 0 {
+		@<Strengthen clauses that |c| can improve@>
+		@<Clear the strengthened stack@>
+	}
 }
 
 @ We reject |u| if $\bar u$ hasn't appeared in a new clause, or if some other literal of |c|
 hasn't.
 
 @<Reject |u| unless it fills special conditions@>=
-mems++
-if mem[u^1].cls != round {
-	continue
-}
-t2 = mem[c].cls
-if mem[u].cls != round {
-	t2--
-}
-mems++
-if cmem[c-litHeadTop].size>>2 != t2 {
-	continue
+{
+	mems++
+	if mem[u^1].cls != round {
+		continue
+	}
+	t2 = mem[c].cls
+	if mem[u].cls != round {
+		t2--
+	}
+	mems++
+	if cmem[c-litHeadTop].size>>2 != t2 {
+		continue
+	}
 }
 
 @ Here we record the simplified clauses. The original prints them on the standard output at
@@ -1718,32 +1718,32 @@ func (s *Solver) WriteERP(w io.Writer) error {
 	}
 	var b strings.Builder
 	erp := s.pre.erp
-	for i := 0; i < len(erp); {
-		@<Write the group that begins at |erp[i]|@>
-	}
+	for i := 0; i < len(erp); @<Write the group that begins at |erp[i]|@>
 	_, err := io.WriteString(w, b.String())
 	return err
 }
 
 @ @<Write the group that begins at |erp[i]|@>=
-j, k := i+1, 0
-for ; j < len(erp) && erp[j].flag != erpDef; j++ {
-	if erp[j].flag == erpFirst {
-		k++
+{
+	j, k := i+1, 0
+	for ; j < len(erp) && erp[j].flag != erpDef; j++ {
+		if erp[j].flag == erpFirst {
+			k++
+		}
 	}
-}
-fmt.Fprintf(&b, "%s <-%d\n", s.LitName(erp[i].lit), k)
-for t := i + 1; t < j; t++ {
-	if erp[t].flag == erpFirst && t > i+1 {
+	fmt.Fprintf(&b, "%s <-%d\n", s.LitName(erp[i].lit), k)
+	for t := i + 1; t < j; t++ {
+		if erp[t].flag == erpFirst && t > i+1 {
+			b.WriteByte('\n')
+		}
+		b.WriteByte(' ')
+		b.WriteString(s.LitName(erp[t].lit))
+	}
+	if k > 0 {
 		b.WriteByte('\n')
 	}
-	b.WriteByte(' ')
-	b.WriteString(s.LitName(erp[t].lit))
+	i = j
 }
-if k > 0 {
-	b.WriteByte('\n')
-}
-i = j
 
 @* Tests.
 @(simplify_test.go@>=
@@ -1826,22 +1826,22 @@ if st == Unsat && st2 != Unsat {
 if f[7] != "" {
 	wantLine(t, name, s, f[7])
 }
-if st2 == Sat {
-	@<Check that the restored solution satisfies the clauses and agrees with the original@>
-}
+if st2 == Sat @<Check that the restored solution satisfies the clauses and agrees with the original@>
 
 @ @<Check that the restored solution satisfies the clauses and agrees with the original@>=
-var b strings.Builder
-for _, l := range s.Model() {
-	fmt.Fprintf(&b, " %s", s.LitName(l))
-}
-if md5hex(b.String()+"\n") != f[8] {
-	t.Errorf("%s: restored solution differs from the original:%s", name, b.String())
-}
-for c := range s.Clauses() {
-	if !s.satisfied(c) {
-		t.Errorf("%s: restored solution does not satisfy clause %v", name, c)
-		break
+{
+	var b strings.Builder
+	for _, l := range s.Model() {
+		fmt.Fprintf(&b, " %s", s.LitName(l))
+	}
+	if md5hex(b.String()+"\n") != f[8] {
+		t.Errorf("%s: restored solution differs from the original:%s", name, b.String())
+	}
+	for c := range s.Clauses() {
+		if !s.satisfied(c) {
+			t.Errorf("%s: restored solution does not satisfy clause %v", name, c)
+			break
+		}
 	}
 }
 

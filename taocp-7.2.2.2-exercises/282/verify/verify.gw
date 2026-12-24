@@ -61,27 +61,13 @@ import (
 
 func main() {
 	@<Read the command line@>
-	if on("graph") {
-		@<Check the graph against exercise 176@>
-	}
-	if on("fsnark") {
-		@<Generate the clauses and solve them@>
-	}
-	if on("cert") {
-		@<Build the answer's certificate and check it@>
-	}
-	if on("remarks") {
-		@<Check what the answer says in passing@>
-	}
-	if on("algc") {
-		@<Check the certificate that Algorithm C produces@>
-	}
-	if on("waerden") {
-		@<Refute waerden(3,10;97) and check its certificate@>
-	}
-	if on("selftest") {
-		@<Test the checker itself@>
-	}
+	if on("graph") @<Check the graph against exercise 176@>
+	if on("fsnark") @<Generate the clauses and solve them@>
+	if on("cert") @<Build the answer's certificate and check it@>
+	if on("remarks") @<Check what the answer says in passing@>
+	if on("algc") @<Check the certificate that Algorithm C produces@>
+	if on("waerden") @<Refute waerden(3,10;97) and check its certificate@>
+	if on("selftest") @<Test the checker itself@>
 	if mode == "dump" {
 		fmt.Print(knuthFile())
 	}
@@ -192,14 +178,16 @@ func triangles() [][3]int {
 list above, and the two are compared. Two edges of $J_q$ are adjacent in
 $L(J_q)$ when they share an endpoint.
 @<Check the graph against exercise 176@>=
-@<Build $L(J_q)$ from $J_q$@>
-mine := map[[2]int]bool{}
-for _, e := range edges() {
-	mine[normalize(e)] = true
+{
+	@<Build $L(J_q)$ from $J_q$@>
+	mine := map[[2]int]bool{}
+	for _, e := range edges() {
+		mine[normalize(e)] = true
+	}
+	fmt.Printf("L(J_%d): %d edges from J_%d, %d from answer 176(a), same: %v\n",
+		q, len(theirs), q, len(mine), sameEdges(theirs, mine))
+	@<Check the degrees and the triangles@>
 }
-fmt.Printf("L(J_%d): %d edges from J_%d, %d from answer 176(a), same: %v\n",
-	q, len(theirs), q, len(mine), sameEdges(theirs, mine))
-@<Check the degrees and the triangles@>
 
 @ @<Build $L(J_q)$ from $J_q$@>=
 label := map[[2]int]int{} // an edge of $J_q$ and the vertex of $L(J_q)$ it becomes
@@ -365,12 +353,14 @@ func knuthFile() string {
 @ Now the clauses can be solved. For odd $q$ they are unsatisfiable; for even
 $q$ they are not, which is exercise 176(b) and~(c).
 @<Generate the clauses and solve them@>=
-cls := fsnarkClauses()
-fmt.Printf("fsnark(%d): %d variables, %d clauses\n", q, 18*q, len(cls))
-st, stats, _ := solve(cls, false)
-fmt.Printf("  %v, %d+%d mems, %d clauses learned\n", st, stats.IMems,
-	stats.Mems, stats.Learned)
-@<Solve a few small cases of both parities@>
+{
+	cls := fsnarkClauses()
+	fmt.Printf("fsnark(%d): %d variables, %d clauses\n", q, 18*q, len(cls))
+	st, stats, _ := solve(cls, false)
+	fmt.Printf("  %v, %d+%d mems, %d clauses learned\n", st, stats.IMems,
+		stats.Mems, stats.Learned)
+	@<Solve a few small cases of both parities@>
+}
 
 @ @<Solve a few small cases of both parities@>=
 save := q
@@ -505,40 +495,40 @@ $(a,e)$, $(e,f)$, $(f,a)$.
 pairs := [][2]int{{aVert, eVert}, {eVert, fVert}, {fVert, aVert}}
 for j := 1; j <= q; j++ {
 	k := j + 1
-	for p := 1; p <= 3; p++ {
-		@<Learn the six clauses for index |j| and color |p|@>
-	}
+	for p := 1; p <= 3; p++ @<Learn the six clauses for index |j| and color |p|@>
 	if j >= 3 {
-		for p := 1; p <= 3; p++ {
-			@<Learn the eighteen clauses for index |j| and color |p|@>
-		}
+		for p := 1; p <= 3; p++ @<Learn the eighteen clauses for index |j| and color |p|@>
 	}
 }
 
 @ @<Learn the six clauses for index |j| and color |p|@>=
-aj, ej, fj := vert(aVert, j), vert(eVert, j), vert(fVert, j)
-ak, ek, fk := vert(aVert, k), vert(eVert, k), vert(fVert, k)
-add(lit(aj, p, false), lit(fj, p, false), lit(ak, p, false), lit(ek, p, false))
-add(lit(aj, p, false), lit(ej, p, false), lit(ak, p, false), lit(fk, p, false))
-add(lit(ej, p, false), lit(fj, p, false), lit(ek, p, false), lit(fk, p, false))
-add(lit(aj, p, true), lit(ej, p, true), lit(ek, p, true))
-add(lit(aj, p, true), lit(fj, p, true), lit(fk, p, true))
-add(lit(ej, p, true), lit(fj, p, true), lit(ak, p, true))
+{
+	aj, ej, fj := vert(aVert, j), vert(eVert, j), vert(fVert, j)
+	ak, ek, fk := vert(aVert, k), vert(eVert, k), vert(fVert, k)
+	add(lit(aj, p, false), lit(fj, p, false), lit(ak, p, false), lit(ek, p, false))
+	add(lit(aj, p, false), lit(ej, p, false), lit(ak, p, false), lit(fk, p, false))
+	add(lit(ej, p, false), lit(fj, p, false), lit(ek, p, false), lit(fk, p, false))
+	add(lit(aj, p, true), lit(ej, p, true), lit(ek, p, true))
+	add(lit(aj, p, true), lit(fj, p, true), lit(fk, p, true))
+	add(lit(ej, p, true), lit(fj, p, true), lit(ak, p, true))
+}
 
 @ The odd case keeps two literals from the far index, the even case only one.
 @<Learn the eighteen clauses for index |j| and color |p|@>=
-for _, uv := range pairs {
-	for _, xy := range pairs {
-		u1, v1 := vert(uv[0], 1), vert(uv[1], 1)
-		u2, v2 := vert(uv[0], 2), vert(uv[1], 2)
-		if j%2 == 1 {
-			add(lit(u1, p, true), lit(v1, p, true),
-				lit(vert(xy[0], j), p, false), lit(vert(xy[1], j), p, false))
-			add(lit(u2, p, true), lit(v2, p, true),
-				lit(vert(xy[0], k), p, false), lit(vert(xy[1], k), p, false))
-		} else {
-			add(lit(u1, p, true), lit(v1, p, true), lit(vert(xy[0], j), p, true))
-			add(lit(u2, p, true), lit(v2, p, true), lit(vert(xy[0], k), p, true))
+{
+	for _, uv := range pairs {
+		for _, xy := range pairs {
+			u1, v1 := vert(uv[0], 1), vert(uv[1], 1)
+			u2, v2 := vert(uv[0], 2), vert(uv[1], 2)
+			if j%2 == 1 {
+				add(lit(u1, p, true), lit(v1, p, true),
+					lit(vert(xy[0], j), p, false), lit(vert(xy[1], j), p, false))
+				add(lit(u2, p, true), lit(v2, p, true),
+					lit(vert(xy[0], k), p, false), lit(vert(xy[1], k), p, false))
+			} else {
+				add(lit(u1, p, true), lit(v1, p, true), lit(vert(xy[0], j), p, true))
+				add(lit(u2, p, true), lit(v2, p, true), lit(vert(xy[0], k), p, true))
+			}
 		}
 	}
 }
@@ -552,9 +542,7 @@ of clauses is learned for $j=q,q-1,\ldots,2$, which walks the conclusion all
 the way around the ring.
 @<Learn the clauses of the hint, working down from |q|@>=
 for p := 1; p <= 3; p++ {
-	for _, j := range []int{1, 2} {
-		@<Learn that $a_j$, $e_j$, $f_j$ differ@>
-	}
+	for _, j := range []int{1, 2} @<Learn that $a_j$, $e_j$, $f_j$ differ@>
 	for _, j := range []int{1, q} {
 		add(lit(vert(aVert, j), p, false), lit(vert(eVert, j), p, false),
 			lit(vert(fVert, j), p, false), lit(vert(aVert, j+1), p, false))
@@ -563,9 +551,7 @@ for p := 1; p <= 3; p++ {
 	}
 }
 for j := q; j >= 2; j-- {
-	for p := 1; p <= 3; p++ {
-		@<Learn that $a_j$, $e_j$, $f_j$ differ@>
-	}
+	for p := 1; p <= 3; p++ @<Learn that $a_j$, $e_j$, $f_j$ differ@>
 	for p := 1; p <= 3; p++ {
 		add(lit(vert(aVert, j-1), p, false), lit(vert(eVert, j-1), p, false),
 			lit(vert(fVert, j-1), p, false), lit(vert(aVert, j), p, false))
@@ -575,9 +561,11 @@ for j := q; j >= 2; j-- {
 }
 
 @ @<Learn that $a_j$, $e_j$, $f_j$ differ@>=
-add(lit(vert(aVert, j), p, true), lit(vert(eVert, j), p, true))
-add(lit(vert(aVert, j), p, true), lit(vert(fVert, j), p, true))
-add(lit(vert(eVert, j), p, true), lit(vert(fVert, j), p, true))
+{
+	add(lit(vert(aVert, j), p, true), lit(vert(eVert, j), p, true))
+	add(lit(vert(aVert, j), p, true), lit(vert(fVert, j), p, true))
+	add(lit(vert(eVert, j), p, true), lit(vert(fVert, j), p, true))
+}
 
 @ The endgame is where the parity of $q$ finally bites. Answer 176(c) shows
 that the colors of $a_je_jf_j$ are permuted by an odd permutation whenever $j$
@@ -590,23 +578,23 @@ for p := 1; p <= 3; p++ {
 	for _, pr := range [][2]int{{p%3 + 1, (p+1)%3 + 1}, {(p+1)%3 + 1, p%3 + 1}} {
 		p1, p2 := pr[0], pr[1]
 		base := []int{lit(vert(aVert, 1), p, true), lit(vert(eVert, 1), p1, true)}
-		for j := 2; j <= q; j++ {
-			@<Learn three clauses for index |j| of the walk@>
-		}
+		for j := 2; j <= q; j++ @<Learn three clauses for index |j| of the walk@>
 		add(base...)
 	}
 	add(lit(vert(aVert, 1), p, true))
 }
 
 @ @<Learn three clauses for index |j| of the walk@>=
-aj, ej := vert(aVert, j), vert(eVert, j)
-trio := [][2]int{{p, p2}, {p1, p}, {p2, p1}}
-if j%2 == 1 {
-	trio = [][2]int{{p, p1}, {p1, p2}, {p2, p}}
-}
-for _, pq := range trio {
-	add(append(append(clause{}, base...), lit(aj, pq[0], true),
-		lit(ej, pq[1], false))...)
+{
+	aj, ej := vert(aVert, j), vert(eVert, j)
+	trio := [][2]int{{p, p2}, {p1, p}, {p2, p1}}
+	if j%2 == 1 {
+		trio = [][2]int{{p, p1}, {p1, p2}, {p2, p}}
+	}
+	for _, pq := range trio {
+		add(append(append(clause{}, base...), lit(aj, pq[0], true),
+			lit(ej, pq[1], false))...)
+	}
 }
 
 @* Checking a certificate.
@@ -680,40 +668,40 @@ func (c *checker) propagate() int {
 	for i := 0; i < len(c.trail); i++ {
 		l := c.trail[i]
 		ws := c.watch[l^1]
-		for j := 0; j < len(ws); j++ {
-			@<Look at clause |ws[j]|, whose watched literal just went false@>
-		}
+		for j := 0; j < len(ws); j++ @<Look at clause |ws[j]|, whose watched literal just went false@>
 	}
 	return -1
 }
 
 @ @<Look at clause |ws[j]|, whose watched literal just went false@>=
-k := ws[j]
-cl := c.cls[k]
-if cl[0] == l^1 {
-	cl[0], cl[1] = cl[1], cl[0]
-}
-if c.val[cl[0]] == 1 {
-	continue
-}
-moved := false
-for m := 2; m < len(cl); m++ {
-	if c.val[cl[m]^1] != 1 {
-		cl[1], cl[m] = cl[m], cl[1]
-		c.watch[cl[1]] = append(c.watch[cl[1]], k)
-		ws[j] = ws[len(ws)-1]
-		ws = ws[:len(ws)-1]
-		c.watch[l^1] = ws
-		j--
-		moved = true
-		break
+{
+	k := ws[j]
+	cl := c.cls[k]
+	if cl[0] == l^1 {
+		cl[0], cl[1] = cl[1], cl[0]
 	}
-}
-if moved {
-	continue
-}
-if c.val[cl[0]^1] == 1 || c.assign(cl[0], k) {
-	return k
+	if c.val[cl[0]] == 1 {
+		continue
+	}
+	moved := false
+	for m := 2; m < len(cl); m++ {
+		if c.val[cl[m]^1] != 1 {
+			cl[1], cl[m] = cl[m], cl[1]
+			c.watch[cl[1]] = append(c.watch[cl[1]], k)
+			ws[j] = ws[len(ws)-1]
+			ws = ws[:len(ws)-1]
+			c.watch[l^1] = ws
+			j--
+			moved = true
+			break
+		}
+	}
+	if moved {
+		continue
+	}
+	if c.val[cl[0]^1] == 1 || c.assign(cl[0], k) {
+		return k
+	}
 }
 
 @ @<Functions@>=
@@ -763,9 +751,7 @@ func (c *checker) rup(cl clause) (bool, []int) {
 	var used []int
 	if hit < 0 {
 		conflict = c.propagate()
-		if conflict >= 0 {
-			@<Collect what the falsified clause depends on@>
-		}
+		if conflict >= 0 @<Collect what the falsified clause depends on@>
 	} else if forced >= 0 {
 		used = c.cone([]int{hit})
 	}
@@ -777,11 +763,13 @@ func (c *checker) rup(cl clause) (bool, []int) {
 named outright; the literals it contains are all false, so their complements
 seed the walk.
 @<Collect what the falsified clause depends on@>=
-seed := make([]int, 0, len(c.cls[conflict]))
-for _, m := range c.cls[conflict] {
-	seed = append(seed, m^1)
+{
+	seed := make([]int, 0, len(c.cls[conflict]))
+	for _, m := range c.cls[conflict] {
+		seed = append(seed, m^1)
+	}
+	used = append([]int{conflict}, c.cone(seed)...)
 }
-used = append([]int{conflict}, c.cone(seed)...)
 
 @ One backward pass is not a fixed point. Once the clauses it did not reach
 are gone the propagations change, and another pass reaches fewer still. So the
@@ -921,20 +909,22 @@ The certificate mode builds the clauses and checks them. The exercise asks for
 $O(q)$ clauses of length at most four, so both are reported; the count comes
 to $147q-102$.
 @<Build the answer's certificate and check it@>=
-cls := fsnarkClauses()
-cert := certificate(true)
-long := 0
-for _, c := range cert {
-	if len(c) > long {
-		long = len(c)
+{
+	cls := fsnarkClauses()
+	cert := certificate(true)
+	long := 0
+	for _, c := range cert {
+		if len(c) > long {
+			long = len(c)
+		}
 	}
+	bad, used, _, reach, dur := check(18*q, cls, cert)
+	fmt.Printf("certificate for q=%d: %d clauses, longest %d, failures %d, "+
+		"reached %d, checked in %v\n", q, len(cert), long, bad, used,
+		dur.Round(time.Millisecond))
+	reportFixedPoint(18*q, cls, cert, reach)
+	@<Report how the count grows with $q$@>
 }
-bad, used, _, reach, dur := check(18*q, cls, cert)
-fmt.Printf("certificate for q=%d: %d clauses, longest %d, failures %d, "+
-	"reached %d, checked in %v\n", q, len(cert), long, bad, used,
-	dur.Round(time.Millisecond))
-reportFixedPoint(18*q, cls, cert, reach)
-@<Report how the count grows with $q$@>
 
 @ @<Report how the count grows with $q$@>=
 save := q
@@ -950,14 +940,16 @@ exclusion clauses for $b$, $c$ and $d$ are never used; that the certificate
 does not lean on the three symmetry-breaking unit clauses of $fsnark(q)$; and,
 implicitly, that $q$ must be odd.
 @<Check what the answer says in passing@>=
-cls := fsnarkClauses()
-bad, used, _, _, _ := check(18*q, cls, certificate(false))
-fmt.Printf("without the exclusion clauses for b, c, d: %d clauses, "+
-	"failures %d, reached %d\n", len(certificate(false)), bad, used)
-bad, _, _, _, _ = check(18*q, cls[3:], certificate(true))
-fmt.Printf("against fsnark(%d) without its three unit clauses: failures %d\n",
-	q, bad)
-@<Try an even order@>
+{
+	cls := fsnarkClauses()
+	bad, used, _, _, _ := check(18*q, cls, certificate(false))
+	fmt.Printf("without the exclusion clauses for b, c, d: %d clauses, "+
+		"failures %d, reached %d\n", len(certificate(false)), bad, used)
+	bad, _, _, _, _ = check(18*q, cls[3:], certificate(true))
+	fmt.Printf("against fsnark(%d) without its three unit clauses: failures %d\n",
+		q, bad)
+	@<Try an even order@>
+}
 
 @ @<Try an even order@>=
 save := q
@@ -974,34 +966,36 @@ certificate of unsatisfiability. The package now hands them over through
 |SetProof|, so the claim can be put to the test; and once they are in hand,
 the two certificates can be compared.
 @<Check the certificate that Algorithm C produces@>=
-cls := fsnarkClauses()
-st, stats, cert := solve(cls, true)
-if st != sat.Unsat {
-	fmt.Println("expected UNSAT, got", st)
-} else {
-	@<Report and check what Algorithm C learned@>
+{
+	cls := fsnarkClauses()
+	st, stats, cert := solve(cls, true)
+	if st != sat.Unsat {
+		fmt.Println("expected UNSAT, got", st)
+	} else @<Report and check what Algorithm C learned@>
 }
 
 @ @<Report and check what Algorithm C learned@>=
-sum, long := 0, 0
-for _, c := range cert {
-	sum += len(c)
-	if len(c) > long {
-		long = len(c)
+{
+	sum, long := 0, 0
+	for _, c := range cert {
+		sum += len(c)
+		if len(c) > long {
+			long = len(c)
+		}
 	}
+	bad, used, later, reach, dur := check(18*q, cls, cert)
+	fmt.Printf("Algorithm C on fsnark(%d): %d+%d mems, %d clauses learned\n",
+		q, stats.IMems, stats.Mems, stats.Learned)
+	fmt.Printf("  certificate: %d clauses, average length %.1f, longest %d\n",
+		len(cert), float64(sum)/float64(len(cert)), long)
+	fmt.Printf("  failures %d, reached %d (%.1f%%), checked in %v\n", bad, used,
+		100*float64(used)/float64(len(cert)), dur.Round(time.Millisecond))
+	fmt.Printf("  a later step draws on %d of them (%.1f%%)\n", later,
+		100*float64(later)/float64(len(cert)))
+	reportFixedPoint(18*q, cls, cert, reach)
+	fmt.Printf("  the answer's certificate has %d clauses, none longer than 4\n",
+		len(certificate(true)))
 }
-bad, used, later, reach, dur := check(18*q, cls, cert)
-fmt.Printf("Algorithm C on fsnark(%d): %d+%d mems, %d clauses learned\n",
-	q, stats.IMems, stats.Mems, stats.Learned)
-fmt.Printf("  certificate: %d clauses, average length %.1f, longest %d\n",
-	len(cert), float64(sum)/float64(len(cert)), long)
-fmt.Printf("  failures %d, reached %d (%.1f%%), checked in %v\n", bad, used,
-	100*float64(used)/float64(len(cert)), dur.Round(time.Millisecond))
-fmt.Printf("  a later step draws on %d of them (%.1f%%)\n", later,
-	100*float64(later)/float64(len(cert)))
-reportFixedPoint(18*q, cls, cert, reach)
-fmt.Printf("  the answer's certificate has %d clauses, none longer than 4\n",
-	len(certificate(true)))
 
 @* The other example in the text.
 Page 255, where certificates are introduced, gives numbers for two runs:
@@ -1040,25 +1034,27 @@ func waerdenClauses(j, k, n int) []clause {
 \.{waerden-3-10-97.sat}, so the solver spends the same mems on them and learns
 the same clauses.
 @<Refute waerden(3,10;97) and check its certificate@>=
-cls := waerdenClauses(3, 10, 97)
-s, st, cert := solveRaw(97, cls, true)
-if st != sat.Unsat {
-	fmt.Println("expected UNSAT, got", st)
-} else {
-	@<Report and check the waerden certificate@>
+{
+	cls := waerdenClauses(3, 10, 97)
+	s, st, cert := solveRaw(97, cls, true)
+	if st != sat.Unsat {
+		fmt.Println("expected UNSAT, got", st)
+	} else @<Report and check the waerden certificate@>
 }
 
 @ @<Report and check the waerden certificate@>=
-bad, used, later, reach, dur := check(97, cls, cert)
-stats := s.Stats()
-fmt.Printf("waerden(3,10;97): %d clauses, %d+%d mems, %d clauses learned\n",
-	len(cls), stats.IMems, stats.Mems, stats.Learned)
-fmt.Printf("  certificate of %d clauses\n", len(cert))
-fmt.Printf("  failures %d, reached %d (%.1f%%), checked in %v\n", bad, used,
-	100*float64(used)/float64(len(cert)), dur.Round(time.Millisecond))
-fmt.Printf("  a later step draws on %d of them (%.1f%%)\n", later,
-	100*float64(later)/float64(len(cert)))
-reportFixedPoint(97, cls, cert, reach)
+{
+	bad, used, later, reach, dur := check(97, cls, cert)
+	stats := s.Stats()
+	fmt.Printf("waerden(3,10;97): %d clauses, %d+%d mems, %d clauses learned\n",
+		len(cls), stats.IMems, stats.Mems, stats.Learned)
+	fmt.Printf("  certificate of %d clauses\n", len(cert))
+	fmt.Printf("  failures %d, reached %d (%.1f%%), checked in %v\n", bad, used,
+		100*float64(used)/float64(len(cert)), dur.Round(time.Millisecond))
+	fmt.Printf("  a later step draws on %d of them (%.1f%%)\n", later,
+		100*float64(later)/float64(len(cert)))
+	reportFixedPoint(97, cls, cert, reach)
+}
 
 @* Testing the checker.
 A checker that never says no is worth nothing. The decisive test is this: if a
@@ -1074,10 +1070,12 @@ leaves a sequence that is still valid, since the same conclusions can be
 reached along another path. What can be measured is how often the damage
 shows, and that is reported rather than insisted upon.
 @<Test the checker itself@>=
-rng := rand.New(rand.NewPCG(282, 2026))
-@<Reject clauses that a satisfying assignment falsifies@>
-@<Accept genuine certificates, and see how easily they break@>
-@<Accept tautologies, which follow from anything@>
+{
+	rng := rand.New(rand.NewPCG(282, 2026))
+	@<Reject clauses that a satisfying assignment falsifies@>
+	@<Accept genuine certificates, and see how easily they break@>
+	@<Accept tautologies, which follow from anything@>
+}
 
 @ A clause holding both $x$ and $\bar x$ satisfies (119) for every $F$, and a
 checker that reports it as a failure would be rejecting a theorem. The case
@@ -1130,9 +1128,7 @@ for trial := 0; trial < 200; trial++ {
 		continue
 	}
 	c := newChecker(nv, cls)
-	for k := 0; k < 5; k++ {
-		@<Fabricate a clause the solution falsifies, and offer it@>
-	}
+	for k := 0; k < 5; k++ @<Fabricate a clause the solution falsifies, and offer it@>
 }
 fmt.Printf("clauses refuted by a known solution: %d of %d rejected\n",
 	rejected, offered)
@@ -1140,20 +1136,22 @@ fmt.Printf("clauses refuted by a known solution: %d of %d rejected\n",
 @ Every literal of the fabricated clause is false in the solution, so the
 clause cannot follow from the formula by any means, let alone by propagation.
 @<Fabricate a clause the solution falsifies, and offer it@>=
-var bogus clause
-for len(bogus) < 1+rng.IntN(3) {
-	v := rng.IntN(nv)
-	l := 2 * v
-	if s.Value(sat.Pos(v + 1)) {
-		l++ // the solution makes $x_{v+1}$ true, so $\bar x_{v+1}$ is false
+{
+	var bogus clause
+	for len(bogus) < 1+rng.IntN(3) {
+		v := rng.IntN(nv)
+		l := 2 * v
+		if s.Value(sat.Pos(v + 1)) {
+			l++ // the solution makes $x_{v+1}$ true, so $\bar x_{v+1}$ is false
+		}
+		if !hasVar(bogus, l) {
+			bogus = append(bogus, l)
+		}
 	}
-	if !hasVar(bogus, l) {
-		bogus = append(bogus, l)
+	offered++
+	if ok, _ := c.rup(bogus); !ok {
+		rejected++
 	}
-}
-offered++
-if ok, _ := c.rup(bogus); !ok {
-	rejected++
 }
 
 @ @<Accept genuine certificates, and see how easily they break@>=

@@ -97,27 +97,13 @@ import (
 
 func main() {
 	@<Read the command line@>
-	if on("ladder") {
-		@<Check answers 204(a), 207, and 208@>
-	}
-	if on("grid") {
-		@<Check answer 211@>
-	}
-	if on("tensor") {
-		@<Check answer 212(a)@>
-	}
-	if on("small") {
-		@<Check answer 212(b)@>
-	}
-	if on("extend") {
-		@<Check answer 212(c)@>
-	}
-	if on("square") {
-		@<Check answer 212(d)@>
-	}
-	if on("whole") {
-		@<Run the whole chain through the {\tt sat} package@>
-	}
+	if on("ladder") @<Check answers 204(a), 207, and 208@>
+	if on("grid") @<Check answer 211@>
+	if on("tensor") @<Check answer 212(a)@>
+	if on("small") @<Check answer 212(b)@>
+	if on("extend") @<Check answer 212(c)@>
+	if on("square") @<Check answer 212(d)@>
+	if on("whole") @<Run the whole chain through the {\tt sat} package@>
 	@<Say how it went@>
 }
 
@@ -477,12 +463,14 @@ for j := 1; j <= m; j++ {
 }
 
 @ @<Check answers 204(a), 207, and 208@>=
-fmt.Println("204(a). Tovey's clauses")
-t := tovey(parseCNF(2, "1 1 2'"))
-claim(t.String() == "1 2 3, 1' 2, 2' 1, 3 3'",
-	"(x1 v x1 v x2') becomes %s, as printed", t)
-@<Check answer 207@>
-@<Check answer 208@>
+{
+	fmt.Println("204(a). Tovey's clauses")
+	t := tovey(parseCNF(2, "1 1 2'"))
+	claim(t.String() == "1 2 3, 1' 2, 2' 1, 3 3'",
+		"(x1 v x1 v x2') becomes %s, as printed", t)
+	@<Check answer 207@>
+	@<Check answer 208@>
+}
 
 @ Answer 207 says that $C(x,y,z;a,b,c)$ ``resolves to the single clause
 $xyz$.'' The program checks the stronger fact that makes the construction
@@ -906,11 +894,13 @@ func fourTimes(r *rand.Rand, n int, distinct bool) cnf {
 }
 
 @ @<Check answer 211@>=
-fmt.Println("211. 3SAT to list coloring of K_N x K_3")
-@<Count the colorings of small grids@>
-@<Decide larger grids with the package@>
-@<Check the example in parentheses@>
-@<Look at clauses that hold a variable twice@>
+{
+	fmt.Println("211. 3SAT to list coloring of K_N x K_3")
+	@<Count the colorings of small grids@>
+	@<Decide larger grids with the package@>
+	@<Check the example in parentheses@>
+	@<Look at clauses that hold a variable twice@>
+}
 
 @ The argument above does more than decide colorability; it counts. Column 1
 of clause $k$ can be completed in $2t_k$ ways, where $t_k$ is the number of
@@ -1282,28 +1272,30 @@ the tensor reading the problem is symmetrical, and the program checks one of
 the symmetries that makes it so: exchanging the roles of $j$ and $k$ turns
 $(p,r,c)$ into $(r,p,c^T)$ and keeps the number of solutions.
 @<Check answer 212(a)@>=
-fmt.Println("212(a). the array and the tensor")
-one := fromBits(1, 0, 1, 1)
-x1, _ := squareCover(one, false)
-x2, _ := squareCover(one, true)
-claim(x1.total() == 1 && x2.total() == 0 && !balanced(one),
-	"n = 1, r = c = 1, p = 0: the blank array solves it, the tensor has no "+
-		"solution, and r_1* = p_1* fails")
-for n := 1; n <= 2; n++ {
-	nb := uint(n * n)
-	var total, differ, badSym, badNec int
-	for bits := uint64(0); bits < 1<<(3*nb); bits++ {
-		p, rr, c := bits&(1<<nb-1), bits>>nb&(1<<nb-1), bits>>(2*nb)
-		q := fromBits(n, p, rr, c)
-		xa, _ := squareCover(q, false)
-		xt, _ := squareCover(q, true)
-		total++
-		@<Compare the readings, the symmetry, and the necessary condition@>
+{
+	fmt.Println("212(a). the array and the tensor")
+	one := fromBits(1, 0, 1, 1)
+	x1, _ := squareCover(one, false)
+	x2, _ := squareCover(one, true)
+	claim(x1.total() == 1 && x2.total() == 0 && !balanced(one),
+		"n = 1, r = c = 1, p = 0: the blank array solves it, the tensor has no "+
+			"solution, and r_1* = p_1* fails")
+	for n := 1; n <= 2; n++ {
+		nb := uint(n * n)
+		var total, differ, badSym, badNec int
+		for bits := uint64(0); bits < 1<<(3*nb); bits++ {
+			p, rr, c := bits&(1<<nb-1), bits>>nb&(1<<nb-1), bits>>(2*nb)
+			q := fromBits(n, p, rr, c)
+			xa, _ := squareCover(q, false)
+			xt, _ := squareCover(q, true)
+			total++
+			@<Compare the readings, the symmetry, and the necessary condition@>
+		}
+		claim(badSym == 0 && badNec == 0, "n = %d: %d instances; the readings "+
+			"disagree on %d; the tensor keeps its count under j <-> k, and "+
+			"satisfies the condition of (b) whenever it is solvable", n, total,
+			differ)
 	}
-	claim(badSym == 0 && badNec == 0, "n = %d: %d instances; the readings "+
-		"disagree on %d; the tensor keeps its count under j <-> k, and "+
-		"satisfies the condition of (b) whenever it is solvable", n, total,
-		differ)
 }
 
 @ @<Compare the readings, the symmetry, and the necessary condition@>=
@@ -1332,19 +1324,21 @@ holds, that each of the four entries is 0 and $p_{13}=1$, that the cell has no
 possible symbol, and that there is no solution. Then it finds how small an
 example can be, by trying every instance for $n\le3$ that meets the condition.
 @<Check answer 212(b)@>=
-fmt.Println("212(b). the condition is not sufficient")
-rc := uint64(0b1001_1100_0110_0011)
-pb := uint64(0b1100_1010_0011_0101)
-ex := fromBits(4, pb, rc, rc)
-xb, _ := squareCover(ex, true)
-_, c31 := slices.BinarySearch(ex.c[2], 0)
-_, c32 := slices.BinarySearch(ex.c[2], 1)
-entries := !c31 && !c32 && !slices.Contains(ex.r[0], 2) &&
-	!slices.Contains(ex.r[0], 3) && slices.Contains(ex.p, [2]int{0, 2})
-claim(balanced(ex) && entries && !xb.exists(),
-	"the answer's example meets the condition, p13 = 1 has no symbol, and "+
-		"there is no solution")
-@<Find the smallest examples@>
+{
+	fmt.Println("212(b). the condition is not sufficient")
+	rc := uint64(0b1001_1100_0110_0011)
+	pb := uint64(0b1100_1010_0011_0101)
+	ex := fromBits(4, pb, rc, rc)
+	xb, _ := squareCover(ex, true)
+	_, c31 := slices.BinarySearch(ex.c[2], 0)
+	_, c32 := slices.BinarySearch(ex.c[2], 1)
+	entries := !c31 && !c32 && !slices.Contains(ex.r[0], 2) &&
+		!slices.Contains(ex.r[0], 3) && slices.Contains(ex.p, [2]int{0, 2})
+	claim(balanced(ex) && entries && !xb.exists(),
+		"the answer's example meets the condition, p13 = 1 has no symbol, and "+
+			"there is no solution")
+	@<Find the smallest examples@>
+}
 
 @ The bit patterns are read from the right: bit $4i+j$ is entry $(i,j)$,
 counted from 0, so the first row 1100 of $r$ is the pattern 0011 at the low
@@ -1378,9 +1372,7 @@ for n := 1; n <= 3; n++ {
 		}
 	}
 	desc := ""
-	if unsolvable[n] > 0 {
-		@<Describe the |first| unsolvable instance@>
-	}
+	if unsolvable[n] > 0 @<Describe the |first| unsolvable instance@>
 	fmt.Printf("        n = %d: %d instances meet the condition, %d have no "+
 		"solution%s\n", n, meet, unsolvable[n], desc)
 }
@@ -1403,12 +1395,14 @@ if !same {
 
 @ Instances are printed with their rows separated by slashes.
 @<Describe the |first| unsolvable instance@>=
-p := make([][]int, n)
-for _, cell := range first.p {
-	p[cell[0]] = append(p[cell[0]], cell[1])
+{
+	p := make([][]int, n)
+	for _, cell := range first.p {
+		p[cell[0]] = append(p[cell[0]], cell[1])
+	}
+	desc = fmt.Sprintf(";\n          the first is r = %s, c = %s, p = %s",
+		matrix(n, first.r), matrix(n, first.c), matrix(n, p))
 }
-desc = fmt.Sprintf(";\n          the first is r = %s, c = %s, p = %s",
-	matrix(n, first.r), matrix(n, first.c), matrix(n, p))
 
 @ @<Functions@>=
 func matrix(n int, rows [][]int) string {
@@ -1508,28 +1502,30 @@ func randomLists(r *rand.Rand, M, N int, prob float64) lists {
 }
 
 @ @<Check answer 212(c)@>=
-fmt.Println("212(c). K_M x K_N to K_N x K_N")
-r := rng(2123)
-var nc, yes, badC, badExt int
-for trial := 0; trial < 10*reps; trial++ {
-	N := 2 + r.IntN(4)
-	M := 1 + r.IntN(N-1)
-	L := randomLists(r, M, N, 0.6)
-	x, _ := colorCover(L, N)
-	xe, _ := colorCover(extendLists(L, N), N)
-	nc++
-	if x.exists() {
-		yes++
+{
+	fmt.Println("212(c). K_M x K_N to K_N x K_N")
+	r := rng(2123)
+	var nc, yes, badC, badExt int
+	for trial := 0; trial < 10*reps; trial++ {
+		N := 2 + r.IntN(4)
+		M := 1 + r.IntN(N-1)
+		L := randomLists(r, M, N, 0.6)
+		x, _ := colorCover(L, N)
+		xe, _ := colorCover(extendLists(L, N), N)
+		nc++
+		if x.exists() {
+			yes++
+		}
+		if x.exists() != xe.exists() {
+			badC++
+		}
+		@<Extend a random latin rectangle to a square@>
 	}
-	if x.exists() != xe.exists() {
-		badC++
-	}
-	@<Extend a random latin rectangle to a square@>
+	claim(badC == 0, "%d grids up to 5 x 5, %d colorable: the extension agrees "+
+		"every time, with %d exceptions", nc, yes, badC)
+	claim(badExt == 0, "%d latin rectangles up to 29 x 30 extended by matching "+
+		"to latin squares: %d failures", nc, badExt)
 }
-claim(badC == 0, "%d grids up to 5 x 5, %d colorable: the extension agrees "+
-	"every time, with %d exceptions", nc, yes, badC)
-claim(badExt == 0, "%d latin rectangles up to 29 x 30 extended by matching "+
-	"to latin squares: %d failures", nc, badExt)
 
 @ A random latin rectangle: a cyclic square with its rows, columns, and
 symbols permuted, cut to $M$ rows.
@@ -1600,9 +1596,7 @@ func square212(L lists, N int, literal bool) (square, [][][]int) {
 		}
 	}
 	for I := 0; I < N; I++ {
-		for J := 0; J < N; J++ {
-			@<Build the gadget for cell $(I,J)$@>
-		}
+		for J := 0; J < N; J++ @<Build the gadget for cell $(I,J)$@>
 	}
 	for i := range q.r {
 		slices.Sort(q.r[i])
@@ -1612,22 +1606,24 @@ func square212(L lists, N int, literal bool) (square, [][][]int) {
 }
 
 @ @<Build the gadget for cell $(I,J)$@>=
-l, e := L[I][J], elem[I][J]
-if len(l) == 0 {
-	continue
-}
-h := e[0]
-q.p = append(q.p, [2]int{h, J}, [2]int{I, h})
-for s := 1; s < len(l); s++ {
-	q.p = append(q.p, [2]int{e[s], e[s]}, [2]int{h, e[s]}, [2]int{e[s], h})
-}
-for s := range l {
-	for t := range l {
-		if s == 0 || t == s || t == s-1 {
-			if literal {
-				q.r[e[s]] = append(q.r[e[s]], e[t])
-			} else {
-				q.r[e[s]] = append(q.r[e[s]], l[t])
+{
+	l, e := L[I][J], elem[I][J]
+	if len(l) == 0 {
+		continue
+	}
+	h := e[0]
+	q.p = append(q.p, [2]int{h, J}, [2]int{I, h})
+	for s := 1; s < len(l); s++ {
+		q.p = append(q.p, [2]int{e[s], e[s]}, [2]int{h, e[s]}, [2]int{e[s], h})
+	}
+	for s := range l {
+		for t := range l {
+			if s == 0 || t == s || t == s-1 {
+				if literal {
+					q.r[e[s]] = append(q.r[e[s]], e[t])
+				} else {
+					q.r[e[s]] = append(q.r[e[s]], l[t])
+				}
 			}
 		}
 	}
@@ -1693,37 +1689,39 @@ func exactlyOnce(used map[[2]int]int, i int, want []int) bool {
 a list with probability 0.7, so now and then a list is empty, and the array
 reading of part (a) is watched for that case.
 @<Check answer 212(d)@>=
-fmt.Println("212(d). K_N x K_N to a partial latin square")
-r := rng(2124)
-var nd, colorable, withEmpty, badSize, litSolved, litSymbol, badCount,
-	arrayNonempty, arrayEmpty, badFill, badDecode int
-for trial := 0; trial < 10*reps; trial++ {
-	N := 1 + r.IntN(3)
-	L := randomLists(r, N, N, 0.7)
-	nonempty := true
-	sum := 0
-	for I := range L {
-		for J := range L[I] {
-			nonempty = nonempty && len(L[I][J]) > 0
-			sum += len(L[I][J])
+{
+	fmt.Println("212(d). K_N x K_N to a partial latin square")
+	r := rng(2124)
+	var nd, colorable, withEmpty, badSize, litSolved, litSymbol, badCount,
+		arrayNonempty, arrayEmpty, badFill, badDecode int
+	for trial := 0; trial < 10*reps; trial++ {
+		N := 1 + r.IntN(3)
+		L := randomLists(r, N, N, 0.7)
+		nonempty := true
+		sum := 0
+		for I := range L {
+			for J := range L[I] {
+				nonempty = nonempty && len(L[I][J]) > 0
+				sum += len(L[I][J])
+			}
 		}
+		nd++
+		@<Try the square as printed@>
+		@<Try the square with $k=K'$@>
 	}
-	nd++
-	@<Try the square as printed@>
-	@<Try the square with $k=K'$@>
+	claim(badSize == 0, "%d grids: n = N + sum |L(I,J)| every time", nd)
+	claim(litSolved == 0 && litSymbol == 0, "as printed, no square has a solution, "+
+		"and in every grid with nonempty lists some cell (h,J) has no symbol")
+	claim(badCount == 0, "with k = K', the solutions of the tensor are exactly as "+
+		"many as the colorings (%d grids colorable): %d exceptions", colorable,
+		badCount)
+	claim(badFill == 0 && badDecode == 0, "every coloring fills the square by "+
+		"hand, and every solution decodes to a coloring: %d and %d exceptions",
+		badFill, badDecode)
+	claim(arrayNonempty == 0, "under the array reading the counts also agree "+
+		"when no list is empty; they differ in %d of the %d grids with an empty "+
+		"list", arrayEmpty, withEmpty)
 }
-claim(badSize == 0, "%d grids: n = N + sum |L(I,J)| every time", nd)
-claim(litSolved == 0 && litSymbol == 0, "as printed, no square has a solution, "+
-	"and in every grid with nonempty lists some cell (h,J) has no symbol")
-claim(badCount == 0, "with k = K', the solutions of the tensor are exactly as "+
-	"many as the colorings (%d grids colorable): %d exceptions", colorable,
-	badCount)
-claim(badFill == 0 && badDecode == 0, "every coloring fills the square by "+
-	"hand, and every solution decodes to a coloring: %d and %d exceptions",
-	badFill, badDecode)
-claim(arrayNonempty == 0, "under the array reading the counts also agree "+
-	"when no list is empty; they differ in %d of the %d grids with an empty "+
-	"list", arrayEmpty, withEmpty)
 
 @ @<Try the square as printed@>=
 lit, lelem := square212(L, N, true)
@@ -1815,31 +1813,33 @@ make $n$ about $857{,}000$. So the chain is also run on random lists for
 $K_4\cart K_3$ through $K_6\cart K_3$, many of them uncolorable, and the
 package's verdict on the square is compared with exact cover on the grid.
 @<Run the whole chain through the {\tt sat} package@>=
-fmt.Println("211 and 212. from 3SAT to a partial latin square")
-r := rng(212)
-var nw, badW, badBack, badForward, sizeN, sizeOpts, sizeClauses int
-for trial := 0; trial < 3; trial++ {
-	f := fourTimes(r, 3, true)
-	sigma := cycles(f, r, false)
-	L := grid211(f, sigma)
-	N := 6 * len(f.cl)
-	E := extendLists(L, N)
-	q, elem := square212(E, N, false)
-	nw++
-	@<Solve the square with the package@>
-	if !ok {
-		badW++
-		continue
+{
+	fmt.Println("211 and 212. from 3SAT to a partial latin square")
+	r := rng(212)
+	var nw, badW, badBack, badForward, sizeN, sizeOpts, sizeClauses int
+	for trial := 0; trial < 3; trial++ {
+		f := fourTimes(r, 3, true)
+		sigma := cycles(f, r, false)
+		L := grid211(f, sigma)
+		N := 6 * len(f.cl)
+		E := extendLists(L, N)
+		q, elem := square212(E, N, false)
+		nw++
+		@<Solve the square with the package@>
+		if !ok {
+			badW++
+			continue
+		}
+		@<Decode the model back to the clauses@>
+		@<Go forward by hand from a solution of the clauses@>
 	}
-	@<Decode the model back to the clauses@>
-	@<Go forward by hand from a solution of the clauses@>
+	claim(badW == 0 && badBack == 0, "%d problems: the square (n = %d, %d "+
+		"options, %d clauses) is solved, and decodes to a solution of the clauses",
+		nw, sizeN, sizeOpts, sizeClauses)
+	claim(badForward == 0, "a solution of the clauses fills the square by hand: "+
+		"%d exceptions", badForward)
+	@<Run small grids through the whole chain@>
 }
-claim(badW == 0 && badBack == 0, "%d problems: the square (n = %d, %d "+
-	"options, %d clauses) is solved, and decodes to a solution of the clauses",
-	nw, sizeN, sizeOpts, sizeClauses)
-claim(badForward == 0, "a solution of the clauses fills the square by hand: "+
-	"%d exceptions", badForward)
-@<Run small grids through the whole chain@>
 
 @ One variable per triple $(i,j,k)$ with $p_{ij}=r_{ik}=c_{jk}=1$, and exactly
 one true in each cell, each row--symbol pair, and each column--symbol pair.
@@ -1932,18 +1932,18 @@ for trial := 0; trial < reps/4; trial++ {
 	@<Solve the square with the package@>
 	if ok != want {
 		badSm++
-	} else if ok {
-		@<Decode the square of a small grid@>
-	}
+	} else if ok @<Decode the square of a small grid@>
 }
 claim(badSm == 0, "%d random grids K_4 x K_3 to K_6 x K_3, %d colorable: "+
 	"the package agrees on every square, and its solutions decode; "+
 	"%d exceptions", nSm, yesSm, badSm)
 
 @ @<Decode the square of a small grid@>=
-@<Read |X| and |col| off the model@>
-if !validSquare(q, X) || !validColoring(E, N, col) {
-	badSm++
+{
+	@<Read |X| and |col| off the model@>
+	if !validSquare(q, X) || !validColoring(E, N, col) {
+		badSm++
+	}
 }
 
 @* Index.

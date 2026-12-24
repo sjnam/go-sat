@@ -77,24 +77,12 @@ import (
 
 func main() {
 	@<Read the command line@>
-	if on("events") {
-		@<Check the events and the lopsidependency graph@>
-	}
-	if on("degrees") {
-		@<Check the degree bounds $D$ and $d$@>
-	}
-	if on("numbers") {
-		@<Check the inequalities of Theorem L numerically@>
-	}
-	if on("concrete") {
-		@<Compute the bounds that Theorem L gives for concrete $k$@>
-	}
-	if on("resample") {
-		@<Run Algorithm M@>
-	}
-	if on("solver") {
-		@<Recompute small values of $W(3,k)$@>
-	}
+	if on("events") @<Check the events and the lopsidependency graph@>
+	if on("degrees") @<Check the degree bounds $D$ and $d$@>
+	if on("numbers") @<Check the inequalities of Theorem L numerically@>
+	if on("concrete") @<Compute the bounds that Theorem L gives for concrete $k$@>
+	if on("resample") @<Run Algorithm M@>
+	if on("solver") @<Recompute small values of $W(3,k)$@>
 	@<Say how it went@>
 }
 
@@ -204,20 +192,20 @@ event it conditions on all its non-neighbors at once, and on 30 random subsets
 of them. There are at most 40 events, so the events that happen in a string
 fit in one word, and a set of events is a word too.
 @<Check the events and the lopsidependency graph@>=
-fmt.Println("6. the events")
-@<Check the probabilities of the events@>
-r := rand.New(rand.NewPCG(seed, 6))
-var nCond, badCond int
-for _, k := range []int{3, 4} {
-	for n := k; n <= 10; n++ {
-		for _, p := range []float64{0.2, 0.5, 0.8} {
-			@<Check condition (133) for all events on $n$ positions@>
+{
+	fmt.Println("6. the events")
+	@<Check the probabilities of the events@>
+	r := rand.New(rand.NewPCG(seed, 6))
+	var nCond, badCond int
+	for _, k := range []int{3, 4} {
+		for n := k; n <= 10; n++ {
+			for _, p := range []float64{0.2, 0.5, 0.8} @<Check condition (133) for all events on $n$ positions@>
 		}
 	}
+	claim(badCond == 0, "%d conditional probabilities on up to 10 positions: "+
+		"none exceeds Pr(A)", nCond)
+	@<Check the rule of answer 351@>
 }
-claim(badCond == 0, "%d conditional probabilities on up to 10 positions: "+
-	"none exceeds Pr(A)", nCond)
-@<Check the rule of answer 351@>
 
 @ @<Check the probabilities of the events@>=
 badP := 0
@@ -236,31 +224,33 @@ claim(badP == 0, "(1-p)^k <= exp(-kp) = 1/k^2 when p = 2 ln k/k, for k "+
 are neighbors when one is an $A$ and the other an $A'$ and they share a
 position.
 @<Check condition (133) for all events on $n$ positions@>=
-evs := events(k, n)
-w, hap := make([]float64, 1<<n), make([]uint64, 1<<n)
-for x := uint64(0); x < 1<<n; x++ {
-	w[x] = 1
-	for i := 1; i <= n; i++ {
-		if x<<1>>i&1 == 1 {
-			w[x] *= 1 - p
-		} else {
-			w[x] *= p
+{
+	evs := events(k, n)
+	w, hap := make([]float64, 1<<n), make([]uint64, 1<<n)
+	for x := uint64(0); x < 1<<n; x++ {
+		w[x] = 1
+		for i := 1; i <= n; i++ {
+			if x<<1>>i&1 == 1 {
+				w[x] *= 1 - p
+			} else {
+				w[x] *= p
+			}
+		}
+		for b, e := range evs {
+			if happens(e, x<<1) {
+				hap[x] |= 1 << b
+			}
 		}
 	}
-	for b, e := range evs {
-		if happens(e, x<<1) {
-			hap[x] |= 1 << b
+	for a, ea := range evs {
+		var others uint64
+		for b, eb := range evs {
+			if b != a && (ea.one == eb.one || !share(ea, eb)) {
+				others |= 1 << b
+			}
 		}
+		@<Compare the conditional probabilities of |ea| with its own@>
 	}
-}
-for a, ea := range evs {
-	var others uint64
-	for b, eb := range evs {
-		if b != a && (ea.one == eb.one || !share(ea, eb)) {
-			others |= 1 << b
-		}
-	}
-	@<Compare the conditional probabilities of |ea| with its own@>
 }
 
 @ @<Compare the conditional probabilities of |ea| with its own@>=
@@ -401,28 +391,30 @@ func most(from [][]int, through [][]int, size int) int {
 }
 
 @ @<Check the degree bounds $D$ and $d$@>=
-fmt.Println("6. the degrees")
-var nd, badD, badd int
-worstD, worstd := 0.0, 0.0
-for k := 3; k <= 12; k++ {
-	for n := k; n <= 100; n++ {
-		D, d := degrees(k, n)
-		nd++
-		bD := 3 * float64(k) * float64(n-1) / float64(k-1)
-		bd := float64(k) * float64(n-1)
-		if float64(D) > bD+1e-9 || float64(D) > 3*float64(k*n)/float64(k-1) {
-			badD++
+{
+	fmt.Println("6. the degrees")
+	var nd, badD, badd int
+	worstD, worstd := 0.0, 0.0
+	for k := 3; k <= 12; k++ {
+		for n := k; n <= 100; n++ {
+			D, d := degrees(k, n)
+			nd++
+			bD := 3 * float64(k) * float64(n-1) / float64(k-1)
+			bd := float64(k) * float64(n-1)
+			if float64(D) > bD+1e-9 || float64(D) > 3*float64(k*n)/float64(k-1) {
+				badD++
+			}
+			if float64(d) > bd || float64(d) > 1.5*float64(k*n) {
+				badd++
+			}
+			worstD, worstd = max(worstD, float64(D)/bD), max(worstd, float64(d)/bd)
 		}
-		if float64(d) > bd || float64(d) > 1.5*float64(k*n) {
-			badd++
-		}
-		worstD, worstd = max(worstD, float64(D)/bD), max(worstd, float64(d)/bd)
 	}
+	claim(badD == 0, "%d pairs (k,n): A has at most 3k(n-1)/(k-1) <= D neighbors; "+
+		"the largest ratio is %.3f", nd, worstD)
+	claim(badd == 0, "A' has at most k(n-1) <= d neighbors; the largest ratio to "+
+		"k(n-1) is %.3f", worstd)
 }
-claim(badD == 0, "%d pairs (k,n): A has at most 3k(n-1)/(k-1) <= D neighbors; "+
-	"the largest ratio is %.3f", nd, worstD)
-claim(badd == 0, "A' has at most k(n-1) <= d neighbors; the largest ratio to "+
-	"k(n-1) is %.3f", worstd)
 
 @* Numbers.
 Write $L=\ln k$. The answer's choices make $y=2p^3=16L^3/k^3$ and
@@ -473,30 +465,32 @@ if y > 1e-8 {
 with the closed form, and checks that the margin changes sign only there, on
 a logarithmic grid of $L$ from 1 to $10^6$.
 @<Check the inequalities of Theorem L numerically@>=
-fmt.Println("6. the inequalities of Theorem L")
-badYD := 0
-for _, L := range []float64{2, 10, 100, 4858, 1e5} {
-	lnyd := math.Ln2 + 3*(math.Log(2*L)-L) + math.Log(1.5) + 3*L - 3*math.Log(L)
-	if math.Abs(math.Exp(lnyd)-24) > 1e-9 {
-		badYD++
+{
+	fmt.Println("6. the inequalities of Theorem L")
+	badYD := 0
+	for _, L := range []float64{2, 10, 100, 4858, 1e5} {
+		lnyd := math.Ln2 + 3*(math.Log(2*L)-L) + math.Log(1.5) + 3*L - 3*math.Log(L)
+		if math.Abs(math.Exp(lnyd)-24) > 1e-9 {
+			badYD++
+		}
 	}
-}
-claim(badYD == 0, "yd = 24 exactly, so (1-y)^d tends to exp(-24) = %.3g",
-	math.Exp(-24))
-lo, hi := 1.0, 1e6
-for i := 0; i < 200; i++ {
-	if mid := (lo + hi) / 2; margin(mid, 2, 1) >= 0 {
-		hi = mid
-	} else {
-		lo = mid
+	claim(badYD == 0, "yd = 24 exactly, so (1-y)^d tends to exp(-24) = %.3g",
+		math.Exp(-24))
+	lo, hi := 1.0, 1e6
+	for i := 0; i < 200; i++ {
+		if mid := (lo + hi) / 2; margin(mid, 2, 1) >= 0 {
+			hi = mid
+		} else {
+			lo = mid
+		}
 	}
+	closed := math.Exp((24 + math.Log(3) - math.Log(math.Ln2)) / 3)
+	claim(math.Abs(hi-closed) < 1e-6*closed, "the second inequality holds from "+
+		"ln k = %.4f on, as the closed form %.4f predicts: k > 10^%.1f", hi, closed,
+		hi/math.Ln10)
+	@<Check that the margin changes sign once@>
+	@<Check the variant with $p=(3\ln k)/k$@>
 }
-closed := math.Exp((24 + math.Log(3) - math.Log(math.Ln2)) / 3)
-claim(math.Abs(hi-closed) < 1e-6*closed, "the second inequality holds from "+
-	"ln k = %.4f on, as the closed form %.4f predicts: k > 10^%.1f", hi, closed,
-	hi/math.Ln10)
-@<Check that the margin changes sign once@>
-@<Check the variant with $p=(3\ln k)/k$@>
 
 @ @<Check that the margin changes sign once@>=
 signs := 0
@@ -563,26 +557,28 @@ func feasible(k, D, d float64) (bool, float64, float64, float64) {
 the table on page 189: $W(3,k)$ is known for $k\le19$, and at least the
 tabulated number for $20\le k\le30$.
 @<Compute the bounds that Theorem L gives for concrete $k$@>=
-fmt.Println("concrete bounds")
-badKnown := 0
-var lllN [31]int
-for k := 3; k <= 30; k++ {
-	for n := k; ; n++ {
-		D, d := degrees(k, n)
-		if ok, _, _, _ := feasible(float64(k), float64(D), float64(d)); !ok {
-			break
+{
+	fmt.Println("concrete bounds")
+	badKnown := 0
+	var lllN [31]int
+	for k := 3; k <= 30; k++ {
+		for n := k; ; n++ {
+			D, d := degrees(k, n)
+			if ok, _, _, _ := feasible(float64(k), float64(D), float64(d)); !ok {
+				break
+			}
+			lllN[k] = n
 		}
-		lllN[k] = n
+		if lllN[k] >= known[k] {
+			badKnown++
+		}
 	}
-	if lllN[k] >= known[k] {
-		badKnown++
-	}
+	fmt.Printf("        k = 10, 20, 30: Theorem L gives W(3,k) > %d, %d, %d; "+
+		"the table has %d, %d, %d\n", lllN[10], lllN[20], lllN[30], known[10],
+		known[20], known[30])
+	claim(badKnown == 0, "for 3 <= k <= 30 every such bound is below the table")
+	@<Compare the answer's constants with free ones for large $k$@>
 }
-fmt.Printf("        k = 10, 20, 30: Theorem L gives W(3,k) > %d, %d, %d; "+
-	"the table has %d, %d, %d\n", lllN[10], lllN[20], lllN[30], known[10],
-	known[20], known[30])
-claim(badKnown == 0, "for 3 <= k <= 30 every such bound is below the table")
-@<Compare the answer's constants with free ones for large $k$@>
 
 @ For large $k$ the degrees are the answer's $D=3kn/(k-1)$ and $d={3\over2}kn$,
 and the largest $n$ is found by bisection. Even with $p$, $x$, and $y$ free,
@@ -628,66 +624,68 @@ $\theta=y$ for the $A$'s and $\theta=x$ for the $A'$'s, with $p$, $x$, $y$ from
 |feasible| at the largest $n$ found for $k=30$. The event resampled is always
 the first one that happens.
 @<Run Algorithm M@>=
-fmt.Println("Algorithm M and Theorem M")
-k := 30
-n := k
-for {
-	D, d := degrees(k, n+1)
-	if ok, _, _, _ := feasible(float64(k), float64(D), float64(d)); !ok {
-		break
-	}
-	n++
-}
-D, d := degrees(k, n)
-_, p, x, y := feasible(float64(k), float64(D), float64(d))
-evs := events(k, n)
-r := rand.New(rand.NewPCG(seed, 30))
-var countA, countB, badString int
-for run := 0; run < reps; run++ {
-	@<Run Algorithm M once, counting resamples@>
-}
-nA, nB := 0, 0
-for _, e := range evs {
-	if e.one {
-		nB++
-	} else {
-		nA++
-	}
-}
-boundA, boundB := float64(nA)*y/(1-y), float64(nB)*x/(1-x)
-claim(badString == 0, "k = 30, n = %d, p = %.3g: %d runs, each ending with no "+
-	"three equally spaced 0s and no 30 equally spaced 1s", n, p, reps)
-claim(float64(countA)/float64(reps) <= boundA && float64(countB)/float64(reps) <= boundB,
-	"average resamples: %.3f for the %d A's (Theorem M: at most %.3f), %.3f for "+
-		"the %d A''s (at most %.3f)", float64(countA)/float64(reps), nA, boundA,
-	float64(countB)/float64(reps), nB, boundB)
-
-@ @<Run Algorithm M once, counting resamples@>=
-bits := make([]bool, n+1)
-for i := 1; i <= n; i++ {
-	bits[i] = r.Float64() >= p
-}
-for {
-	j := -1
-	for t, e := range evs {
-		if allEqual(bits, e) {
-			j = t
+{
+	fmt.Println("Algorithm M and Theorem M")
+	k := 30
+	n := k
+	for {
+		D, d := degrees(k, n+1)
+		if ok, _, _, _ := feasible(float64(k), float64(D), float64(d)); !ok {
 			break
 		}
+		n++
 	}
-	if j < 0 {
-		break
+	D, d := degrees(k, n)
+	_, p, x, y := feasible(float64(k), float64(D), float64(d))
+	evs := events(k, n)
+	r := rand.New(rand.NewPCG(seed, 30))
+	var countA, countB, badString int
+	for run := 0; run < reps; run++ @<Run Algorithm M once, counting resamples@>
+	nA, nB := 0, 0
+	for _, e := range evs {
+		if e.one {
+			nB++
+		} else {
+			nA++
+		}
 	}
-	if evs[j].one {
-		countB++
-	} else {
-		countA++
-	}
-	for _, i := range evs[j].pos {
+	boundA, boundB := float64(nA)*y/(1-y), float64(nB)*x/(1-x)
+	claim(badString == 0, "k = 30, n = %d, p = %.3g: %d runs, each ending with no "+
+		"three equally spaced 0s and no 30 equally spaced 1s", n, p, reps)
+	claim(float64(countA)/float64(reps) <= boundA && float64(countB)/float64(reps) <= boundB,
+		"average resamples: %.3f for the %d A's (Theorem M: at most %.3f), %.3f for "+
+			"the %d A''s (at most %.3f)", float64(countA)/float64(reps), nA, boundA,
+		float64(countB)/float64(reps), nB, boundB)
+}
+
+@ @<Run Algorithm M once, counting resamples@>=
+{
+	bits := make([]bool, n+1)
+	for i := 1; i <= n; i++ {
 		bits[i] = r.Float64() >= p
 	}
+	for {
+		j := -1
+		for t, e := range evs {
+			if allEqual(bits, e) {
+				j = t
+				break
+			}
+		}
+		if j < 0 {
+			break
+		}
+		if evs[j].one {
+			countB++
+		} else {
+			countA++
+		}
+		for _, i := range evs[j].pos {
+			bits[i] = r.Float64() >= p
+		}
+	}
+	@<Check the final string against the definition@>
 }
-@<Check the final string against the definition@>
 
 @ @<Functions@>=
 func allEqual(bits []bool, e event) bool {
@@ -746,20 +744,20 @@ $W(3,k)-1$, which is checked against the definition, and should find none of
 length $W(3,k)$. For $k\le6$ a backtracking search that extends strings one
 bit at a time gives the values independently.
 @<Recompute small values of $W(3,k)$@>=
-fmt.Println("W(3,k) with the sat package")
-for k := 3; k <= wmax && k <= 19; k++ {
-	W := known[k]
-	s := waerden(k, W-1)
-	st, _ := s.Solve(context.Background())
-	good := st == sat.Sat
-	if good {
-		@<Check the model of |s| against the definition@>
+{
+	fmt.Println("W(3,k) with the sat package")
+	for k := 3; k <= wmax && k <= 19; k++ {
+		W := known[k]
+		s := waerden(k, W-1)
+		st, _ := s.Solve(context.Background())
+		good := st == sat.Sat
+		if good @<Check the model of |s| against the definition@>
+		st2, _ := waerden(k, W).Solve(context.Background())
+		claim(good && st2 == sat.Unsat, "W(3,%d) = %d: a checked string of length "+
+			"%d, and none of length %d", k, W, W-1, W)
 	}
-	st2, _ := waerden(k, W).Solve(context.Background())
-	claim(good && st2 == sat.Unsat, "W(3,%d) = %d: a checked string of length "+
-		"%d, and none of length %d", k, W, W-1, W)
+	@<Find $W(3,k)$ by backtracking for $k\le6$@>
 }
-@<Find $W(3,k)$ by backtracking for $k\le6$@>
 
 @ The table on page 189: $W(3,k)$ for $3\le k\le19$, then lower bounds for
 $20\le k\le30$.
@@ -768,19 +766,21 @@ var known = []int{3: 9, 18, 22, 32, 46, 58, 77, 97, 114, 135, 160, 186, 218,
 	238, 279, 312, 349, 389, 416, 464, 516, 593, 656, 727, 770, 827, 868, 903}
 
 @ @<Check the model of |s| against the definition@>=
-bits := make([]bool, W)
-for i := 1; i < W; i++ {
-	bits[i] = s.Value(sat.Pos(i))
-}
-for _, ap := range aps(W-1, 3) {
-	good = good && (bits[ap[0]] || bits[ap[1]] || bits[ap[2]])
-}
-for _, ap := range aps(W-1, k) {
-	ones := true
-	for _, i := range ap {
-		ones = ones && bits[i]
+{
+	bits := make([]bool, W)
+	for i := 1; i < W; i++ {
+		bits[i] = s.Value(sat.Pos(i))
 	}
-	good = good && !ones
+	for _, ap := range aps(W-1, 3) {
+		good = good && (bits[ap[0]] || bits[ap[1]] || bits[ap[2]])
+	}
+	for _, ap := range aps(W-1, k) {
+		ones := true
+		for _, i := range ap {
+			ones = ones && bits[i]
+		}
+		good = good && !ones
+	}
 }
 
 @ The search extends a string by one bit at a time and checks only the

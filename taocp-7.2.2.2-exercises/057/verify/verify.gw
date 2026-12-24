@@ -60,30 +60,14 @@ func main() {
 	@<Read the command line@>
 	@<Read Table 2@>
 	@<Find the covering sets@>
-	if on("table2") {
-		@<Check Table 2 against $\pi$ and $e$@>
-	}
-	if on("covers") {
-		@<Report the covering sets@>
-	}
-	if on("tables") {
-		@<Compare the twelve truth tables with the answer@>
-	}
-	if on("formula") {
-		@<Check the formula and count its operations@>
-	}
-	if on("exhaustive") {
-		@<Rule out five steps by exhaustive search@>
-	}
-	if on("sat") {
-		@<Rule out five steps, and find six, with the \.{SAT} solver@>
-	}
-	if on("selftest") {
-		@<Test the two searches against each other@>
-	}
-	if mode == "direct" {
-		@<Try answer 477 on all twenty variables@>
-	}
+	if on("table2") @<Check Table 2 against $\pi$ and $e$@>
+	if on("covers") @<Report the covering sets@>
+	if on("tables") @<Compare the twelve truth tables with the answer@>
+	if on("formula") @<Check the formula and count its operations@>
+	if on("exhaustive") @<Rule out five steps by exhaustive search@>
+	if on("sat") @<Rule out five steps, and find six, with the \.{SAT} solver@>
+	if on("selftest") @<Test the two searches against each other@>
+	if mode == "direct" @<Try answer 477 on all twenty variables@>
 }
 
 @ Every mode but \.{direct} runs under \.{-mode all}, which takes about seven
@@ -157,18 +141,20 @@ binary, twenty bits at a time, and the right column is $e/4$. Machin's formula
 $\pi/4=4\arctan{1\over5}-\arctan{1\over239}$ and the series for~$e$, carried to
 400 bits, are more than enough for 320.
 @<Check Table 2 against $\pi$ and $e$@>=
-const prec = 400
-quarterPi := new(big.Float).SetPrec(prec).Mul(arctanInv(5, prec),
-	big.NewFloat(4))
-quarterPi.Sub(quarterPi, arctanInv(239, prec))
-e := new(big.Float).SetPrec(prec)
-term := new(big.Float).SetPrec(prec).SetInt64(1)
-for k := int64(1); k <= 120; k++ {
-	e.Add(e, term)
-	term.Quo(term, new(big.Float).SetPrec(prec).SetInt64(k))
+{
+	const prec = 400
+	quarterPi := new(big.Float).SetPrec(prec).Mul(arctanInv(5, prec),
+		big.NewFloat(4))
+	quarterPi.Sub(quarterPi, arctanInv(239, prec))
+	e := new(big.Float).SetPrec(prec)
+	term := new(big.Float).SetPrec(prec).SetInt64(1)
+	for k := int64(1); k <= 120; k++ {
+		e.Add(e, term)
+		term.Quo(term, new(big.Float).SetPrec(prec).SetInt64(k))
+	}
+	e.Quo(e, big.NewFloat(4))
+	@<Compare the binary expansions with the two columns@>
 }
-e.Quo(e, big.NewFloat(4))
-@<Compare the binary expansions with the two columns@>
 
 @ @<Compare the binary expansions with the two columns@>=
 for side, v := range []*big.Float{quarterPi, e} {
@@ -272,20 +258,22 @@ func setName(m uint32) string {
 @ Answer 56 lists the twelve sets and gives the generating function
 $12z^5+994z^6+13503z^7+\cdots+20z^{19}+z^{20}$.
 @<Report the covering sets@>=
-answer56 := "{1,4,15,17,20} {1,10,15,17,20} {1,15,17,18,20} " +
-	"{4,6,7,10,12} {4,6,9,10,12} {4,6,10,12,19} {4,10,12,15,19} " +
-	"{5,7,11,12,15} {6,7,8,10,12} {6,8,9,10,12} {7,10,12,15,20} " +
-	"{8,15,17,18,20}"
-var names []string
-for _, m := range fives {
-	names = append(names, setName(m))
+{
+	answer56 := "{1,4,15,17,20} {1,10,15,17,20} {1,15,17,18,20} " +
+		"{4,6,7,10,12} {4,6,9,10,12} {4,6,10,12,19} {4,10,12,15,19} " +
+		"{5,7,11,12,15} {6,7,8,10,12} {6,8,9,10,12} {7,10,12,15,20} " +
+		"{8,15,17,18,20}"
+	var names []string
+	for _, m := range fives {
+		names = append(names, setName(m))
+	}
+	fmt.Println("covering sets by size:", gen)
+	fmt.Printf("the %d five-sets agree with answer 56: %v\n", len(fives),
+		strings.Join(names, " ") == answer56)
+	fmt.Println("  and so do the coefficients 12, 994, 13503, ..., 20, 1:",
+		gen[5] == 12 && gen[6] == 994 && gen[7] == 13503 &&
+			gen[19] == 20 && gen[20] == 1)
 }
-fmt.Println("covering sets by size:", gen)
-fmt.Printf("the %d five-sets agree with answer 56: %v\n", len(fives),
-	strings.Join(names, " ") == answer56)
-fmt.Println("  and so do the coefficients 12, 994, 13503, ..., 20, 1:",
-	gen[5] == 12 && gen[6] == 994 && gen[7] == 13503 &&
-		gen[19] == 20 && gen[20] == 1)
 
 @* The twelve truth tables.
 Section 7.1.2 writes the truth table of $g(y_1,\ldots,y_w)$ as the $2^w$ bits
@@ -324,35 +312,37 @@ var printedRight = [6]string{
 @ The comparison is done in both reading orders, down the columns and across
 the rows, because only one of them can be what was meant.
 @<Compare the twelve truth tables with the answer@>=
-var down, across []string
-for _, col := range [2][6]string{printedLeft, printedRight} {
-	for _, s := range col {
-		down = append(down, strings.ReplaceAll(s, " ", ""))
+{
+	var down, across []string
+	for _, col := range [2][6]string{printedLeft, printedRight} {
+		for _, s := range col {
+			down = append(down, strings.ReplaceAll(s, " ", ""))
+		}
 	}
+	for r := range 6 {
+		across = append(across, down[r], down[6+r])
+	}
+	downOK, acrossOK := 0, 0
+	for i, m := range fives @<Build the table of |m| and compare it with the printed ones@>
+	fmt.Printf("tables that agree, reading down the columns: %d of 12\n", downOK)
+	fmt.Printf("tables that agree, reading across the rows:  %d of 12\n",
+		acrossOK)
 }
-for r := range 6 {
-	across = append(across, down[r], down[6+r])
-}
-downOK, acrossOK := 0, 0
-for i, m := range fives {
-	@<Build the table of |m| and compare it with the printed ones@>
-}
-fmt.Printf("tables that agree, reading down the columns: %d of 12\n", downOK)
-fmt.Printf("tables that agree, reading across the rows:  %d of 12\n",
-	acrossOK)
 
 @ @<Build the table of |m| and compare it with the printed ones@>=
-tt := []byte(strings.Repeat("*", 32))
-for _, p := range points {
-	tt[ttIndex(p.x, m)] = "01"[b2i(p.val)]
+{
+	tt := []byte(strings.Repeat("*", 32))
+	for _, p := range points {
+		tt[ttIndex(p.x, m)] = "01"[b2i(p.val)]
+	}
+	if string(tt) == down[i] {
+		downOK++
+	}
+	if string(tt) == across[i] {
+		acrossOK++
+	}
+	fmt.Printf("%2d %-16s %s\n", i+1, setName(m), tt)
 }
-if string(tt) == down[i] {
-	downOK++
-}
-if string(tt) == across[i] {
-	acrossOK++
-}
-fmt.Printf("%2d %-16s %s\n", i+1, setName(m), tt)
 
 @ @<Functions@>=
 func b2i(b bool) int {
@@ -435,28 +425,30 @@ var normalChain = chain{n: 20, comp: true, steps: []step{
 @ Three renderings, then: the formula as printed, typed into Go, and the two
 chains. All must agree with Table 2 everywhere.
 @<Check the formula and count its operations@>=
-x := func(x uint32, j int) bool { return x>>(j-1)&1 == 1 }
-agree := [3]int{}
-for _, p := range points {
-	f := ((x(p.x, 8) != (x(p.x, 9) || x(p.x, 10))) ||
-		((x(p.x, 6) || x(p.x, 12)) != !x(p.x, 10))) != x(p.x, 12)
-	for i, v := range []bool{f, bookChain.eval(p.x), normalChain.eval(p.x)} {
-		if v == p.val {
-			agree[i]++
+{
+	x := func(x uint32, j int) bool { return x>>(j-1)&1 == 1 }
+	agree := [3]int{}
+	for _, p := range points {
+		f := ((x(p.x, 8) != (x(p.x, 9) || x(p.x, 10))) ||
+			((x(p.x, 6) || x(p.x, 12)) != !x(p.x, 10))) != x(p.x, 12)
+		for i, v := range []bool{f, bookChain.eval(p.x), normalChain.eval(p.x)} {
+			if v == p.val {
+				agree[i]++
+			}
 		}
 	}
+	var xnames []string
+	for j := 1; j <= 20; j++ {
+		xnames = append(xnames, fmt.Sprintf("x%d", j))
+	}
+	fmt.Printf("formula, chain, normal chain agree with Table 2 at %v points\n",
+		agree)
+	fmt.Printf("the chain has %d steps: %s\n", len(bookChain.steps),
+		bookChain.format(xnames))
+	fmt.Printf("normal form, output complemented: %s\n",
+		normalChain.format(xnames))
+	@<Show how the formula fills in the tenth table@>
 }
-var xnames []string
-for j := 1; j <= 20; j++ {
-	xnames = append(xnames, fmt.Sprintf("x%d", j))
-}
-fmt.Printf("formula, chain, normal chain agree with Table 2 at %v points\n",
-	agree)
-fmt.Printf("the chain has %d steps: %s\n", len(bookChain.steps),
-	bookChain.format(xnames))
-fmt.Printf("normal form, output complemented: %s\n",
-	normalChain.format(xnames))
-@<Show how the formula fills in the tenth table@>
 
 @ The formula's own truth table on $(x_6,x_8,x_9,x_{10},x_{12})$ must agree with
 the tenth table wherever that table is not a star.
@@ -597,21 +589,23 @@ func extend(nodes []uint64, more int, care, want uint64) bool {
 
 @ The twelve sets are independent, so they run side by side.
 @<Rule out five steps by exhaustive search@>=
-start := time.Now()
-cost := make([]int, len(fives))
-var wg sync.WaitGroup
-for i, m := range fives {
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		care, want := target(m)
-		cost[i] = cheapest(care, want, 5)
-	}()
+{
+	start := time.Now()
+	cost := make([]int, len(fives))
+	var wg sync.WaitGroup
+	for i, m := range fives {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			care, want := target(m)
+			cost[i] = cheapest(care, want, 5)
+		}()
+	}
+	wg.Wait()
+	fmt.Printf("fewest steps of at most five on the twelve sets (-1 if none): "+
+		"%v, %.1fs\n", cost, time.Since(start).Seconds())
+	@<Rule out read-once formulas on six variables@>
 }
-wg.Wait()
-fmt.Printf("fewest steps of at most five on the twelve sets (-1 if none): "+
-	"%v, %.1fs\n", cost, time.Since(start).Seconds())
-@<Rule out read-once formulas on six variables@>
 
 @ A normal read-once function on a set $S$ of variables is a single variable,
 or $a\circ b$ with $a$ and $b$ normal read-once functions on the two parts of a
@@ -830,37 +824,37 @@ for i := n; i < N; i++ {
 	s.AddClause(f[i][1], f[i][2], f[i][3])
 	s.AddClause(f[i][1], f[i][2].Not(), f[i][3].Not())
 	s.AddClause(f[i][1].Not(), f[i][2], f[i][3].Not())
-	if i < N-1 {
-		@<Step |i| is used by a later step@>
-	}
+	if i < N-1 @<Step |i| is used by a later step@>
 	for k := 1; k < i; k++ {
-		for j := 0; j < k; j++ {
-			@<Forbid reapplied operands and colex inversions after $s_{ijk}$@>
-		}
+		for j := 0; j < k; j++ @<Forbid reapplied operands and colex inversions after $s_{ijk}$@>
 	}
 }
 
 @ @<Step |i| is used by a later step@>=
-var used []sat.Lit
-for ii := i + 1; ii < N; ii++ {
-	for j := 0; j < i; j++ {
-		used = append(used, sel[ii][j][i])
+{
+	var used []sat.Lit
+	for ii := i + 1; ii < N; ii++ {
+		for j := 0; j < i; j++ {
+			used = append(used, sel[ii][j][i])
+		}
+		for k := i + 1; k < ii; k++ {
+			used = append(used, sel[ii][i][k])
+		}
 	}
-	for k := i + 1; k < ii; k++ {
-		used = append(used, sel[ii][i][k])
-	}
+	s.AddClause(used...)
 }
-s.AddClause(used...)
 
 @ @<Forbid reapplied operands...@>=
-for ii := i + 1; ii < N; ii++ {
-	s.AddClause(sel[i][j][k].Not(), sel[ii][j][i].Not())
-	s.AddClause(sel[i][j][k].Not(), sel[ii][k][i].Not())
-}
-if i+1 < N {
-	for kk := 1; kk < i && kk <= k; kk++ {
-		for jj := 0; jj < kk && (kk < k || jj < j); jj++ {
-			s.AddClause(sel[i][j][k].Not(), sel[i+1][jj][kk].Not())
+{
+	for ii := i + 1; ii < N; ii++ {
+		s.AddClause(sel[i][j][k].Not(), sel[ii][j][i].Not())
+		s.AddClause(sel[i][j][k].Not(), sel[ii][k][i].Not())
+	}
+	if i+1 < N {
+		for kk := 1; kk < i && kk <= k; kk++ {
+			for jj := 0; jj < kk && (kk < k || jj < j); jj++ {
+				s.AddClause(sel[i][j][k].Not(), sel[i+1][jj][kk].Not())
+			}
 		}
 	}
 }
@@ -890,27 +884,29 @@ and (ii) the clauses are exact for $r\ge1$, so five \.{UNSAT}s rule out five
 steps; the sixth run says whether six will do, and a chain it finds is checked
 against all thirty-two points of Table~2, not only against the clauses.
 @<Rule out five steps, and find six, with the \.{SAT} solver@>=
-start := time.Now()
-var mems uint64
-for i, m := range fives {
-	in := instanceOn(m)
-	var names []string
-	for _, j := range members(m) {
-		names = append(names, fmt.Sprintf("x%d", j+1))
+{
+	start := time.Now()
+	var mems uint64
+	for i, m := range fives {
+		in := instanceOn(m)
+		var names []string
+		for _, j := range members(m) {
+			names = append(names, fmt.Sprintf("x%d", j+1))
+		}
+		var sts []sat.Status
+		found := ""
+		for r := 1; r <= 6; r++ {
+			st, ch, stats := solveChain(in, r)
+			mems += stats.Mems
+			sts = append(sts, st)
+			@<If a chain was found, check it on Table 2 and describe it@>
+		}
+		fmt.Printf("%2d %-16s r=1..6: %v\n%s", i+1, setName(m), sts, found)
 	}
-	var sts []sat.Status
-	found := ""
-	for r := 1; r <= 6; r++ {
-		st, ch, stats := solveChain(in, r)
-		mems += stats.Mems
-		sts = append(sts, st)
-		@<If a chain was found, check it on Table 2 and describe it@>
-	}
-	fmt.Printf("%2d %-16s r=1..6: %v\n%s", i+1, setName(m), sts, found)
+	fmt.Printf("twelve sets: %d megamems, %.1fs\n", mems/1000000,
+		time.Since(start).Seconds())
+	@<Rule out five steps on the six-sets with the \.{SAT} solver@>
 }
-fmt.Printf("twelve sets: %d megamems, %.1fs\n", mems/1000000,
-	time.Since(start).Seconds())
-@<Rule out five steps on the six-sets with the \.{SAT} solver@>
 
 @ @<If a chain was found, check it on Table 2 and describe it@>=
 if ch != nil {
@@ -956,16 +952,18 @@ twenty variables at once? Because it does not finish. With every optional
 clause in place, the \.{direct} mode runs $r=1,2,\ldots$ on the whole of
 Table~2, and the cost grows more than a hundredfold a step.
 @<Try answer 477 on all twenty variables@>=
-in := instance{n: 20}
-for _, p := range points {
-	in.rows = append(in.rows, p.x)
-	in.want = append(in.want, p.val)
-}
-for r := 1; r <= *maxSteps; r++ {
-	start := time.Now()
-	st, _, stats := solveChain(in, r)
-	fmt.Printf("all twenty variables, r=%d: %v, %d megamems, %.1fs\n", r, st,
-		stats.Mems/1000000, time.Since(start).Seconds())
+{
+	in := instance{n: 20}
+	for _, p := range points {
+		in.rows = append(in.rows, p.x)
+		in.want = append(in.want, p.val)
+	}
+	for r := 1; r <= *maxSteps; r++ {
+		start := time.Now()
+		st, _, stats := solveChain(in, r)
+		fmt.Printf("all twenty variables, r=%d: %v, %d megamems, %.1fs\n", r, st,
+			stats.Mems/1000000, time.Since(start).Seconds())
+	}
 }
 
 @* Self-test.
@@ -977,22 +975,24 @@ exceed the chain that was built. A target that one variable already fits is
 left to |cheapest| alone: with nontrivial operations forced, the clauses cannot
 express a zero-step chain, as answer 477 warns.
 @<Test the two searches against each other@>=
-rng := rand.New(rand.NewPCG(57, 2026))
-nontrivial := []uint8{1, 2, 4, 6, 7, 8, 9, 11, 13, 14}
-agreed, trivial := 0, 0
-for left := *trials; left > 0; {
-	@<Build a random chain and a random partial table@>
-	left--
-	ex := cheapest(care, want, 5)
-	if ex == 0 {
-		trivial++
-		continue
+{
+	rng := rand.New(rand.NewPCG(57, 2026))
+	nontrivial := []uint8{1, 2, 4, 6, 7, 8, 9, 11, 13, 14}
+	agreed, trivial := 0, 0
+	for left := *trials; left > 0; {
+		@<Build a random chain and a random partial table@>
+		left--
+		ex := cheapest(care, want, 5)
+		if ex == 0 {
+			trivial++
+			continue
+		}
+		@<Find the fewest steps with the \.{SAT} solver and compare@>
 	}
-	@<Find the fewest steps with the \.{SAT} solver and compare@>
+	fmt.Printf("random chains: %d agreed, %d fit by a variable, of %d\n",
+		agreed, trivial, *trials)
+	@<Test the read-once functions against random formulas@>
 }
-fmt.Printf("random chains: %d agreed, %d fit by a variable, of %d\n",
-	agreed, trivial, *trials)
-@<Test the read-once functions against random formulas@>
 
 @ @<Build a random chain and a random partial table@>=
 steps := 1 + rng.IntN(5)

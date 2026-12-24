@@ -227,13 +227,9 @@ for {
 	st, err := s.Solve(context.Background())
 	check(err)
 	mems += s.Stats().IMems + s.Stats().Mems
-	if st == sat.Unsat {
-		@<Report that there's no Hamiltonian cycle@>
-	}
+	if st == sat.Unsat @<Report that there's no Hamiltonian cycle@>
 	@<Set up the cycles of the solution@>
-	if cycptr > 1 {
-		@<Try to reduce the cycles found@>
-	}
+	if cycptr > 1 @<Try to reduce the cycles found@>
 	if cycptr == 1 {
 		@<Check the cycle found, and print it@>
 		return
@@ -242,8 +238,10 @@ for {
 }
 
 @ @<Report that there's no Hamiltonian cycle@>=
-fmt.Printf("Not Hamiltonian (%d rounds, %d cutset clauses, %d mems).\n", rounds, cutclauses, mems)
-return
+{
+	fmt.Printf("Not Hamiltonian (%d rounds, %d cutset clauses, %d mems).\n", rounds, cutclauses, mems)
+	return
+}
 
 @* Finding the cycles and merging them.
 For each true arc $v\to u$ we set |sol[v]=u| and |rsol[u]=v|. The cycles are numbered 1, 2,~\dots;
@@ -288,10 +286,12 @@ cycle in hopes of absorbing others. The cycles that have already been tried in t
 first |cyctested| positions of |cycs|.
 
 @<Try to reduce the cycles found@>=
-merging:
-for j := 0; j < cycptr; j = cloc[c] + 1 {
-	cyctested, c = j, cycs[j]
-	@<Try to absorb other cycles into |c|; |break merging| if only one remains@>
+{
+	merging:
+	for j := 0; j < cycptr; j = cloc[c] + 1 {
+		cyctested, c = j, cycs[j]
+		@<Try to absorb other cycles into |c|; |break merging| if only one remains@>
+	}
 }
 
 @ In the second of the two cases, the original reverses the path, and then jumps to a label
@@ -388,9 +388,7 @@ for j := 0; j < cycptr; j++ {
 			break
 		}
 	}
-	if len(out) < 2 {
-		@<Report that there's no Hamiltonian cycle@>
-	}
+	if len(out) < 2 @<Report that there's no Hamiltonian cycle@>
 	s.AddClause(out...)
 	s.AddClause(in...)
 	if cutclauses += 2; cycptr == 2 {
@@ -420,19 +418,19 @@ fmt.Println()
 if u != 0 {
 	panic("hamsat: the cycle found is wrong")
 }
-if knight {
-	@<Draw the knight's board with numbered steps@>
-}
+if knight @<Draw the knight's board with numbered steps@>
 fmt.Printf("Found a Hamiltonian cycle (%d rounds, %d cutset clauses, %d mems).\n", rounds, cutclauses, mems)
 
 @ The generator |Board| numbers the vertices row by row, so cell $(i,j)$ is vertex $i\cdot n+j$.
 
 @<Draw the knight's board with numbered steps@>=
-for i := 0; i < int(*rows); i++ {
-	for j := 0; j < int(*cols); j++ {
-		fmt.Printf("%4d", step[i*int(*cols)+j])
+{
+	for i := 0; i < int(*rows); i++ {
+		for j := 0; j < int(*cols); j++ {
+			fmt.Printf("%4d", step[i*int(*cols)+j])
+		}
+		fmt.Println()
 	}
-	fmt.Println()
 }
 
 @* Experience.

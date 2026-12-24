@@ -62,21 +62,11 @@ import (
 
 func main() {
 	@<Read the command line@>
-	if on("gadget") {
-		@<Check the $6\times6$ matrix of answer 518(a)@>
-	}
-	if on("twos") {
-		@<Check where the 2s fall, as answer 518(b) says@>
-	}
-	if on("permanent") {
-		@<Check that the permanent counts solutions@>
-	}
-	if on("limits") {
-		@<Check what the construction quietly assumes@>
-	}
-	if on("example") {
-		@<Build the matrix of the problem (7)@>
-	}
+	if on("gadget") @<Check the $6\times6$ matrix of answer 518(a)@>
+	if on("twos") @<Check where the 2s fall, as answer 518(b) says@>
+	if on("permanent") @<Check that the permanent counts solutions@>
+	if on("limits") @<Check what the construction quietly assumes@>
+	if on("example") @<Build the matrix of the problem (7)@>
 	@<Say how it went@>
 }
 
@@ -220,9 +210,7 @@ but a proof.
 func identityHolds(A [][]int) bool {
 	spots := [9][2]int{{1, 0}, {1, 2}, {1, 4}, {3, 0}, {3, 2}, {3, 4},
 		{5, 0}, {5, 2}, {5, 4}}
-	for bits := 0; bits < 512; bits++ {
-		@<Evaluate both sides at the point |bits|, and compare@>
-	}
+	for bits := 0; bits < 512; bits++ @<Evaluate both sides at the point |bits|, and compare@>
 	return true
 }
 
@@ -230,23 +218,25 @@ func identityHolds(A [][]int) bool {
 whose letter is 1; the right side is sixteen times one less than a
 $3\times3$ permanent with the three diagonal letters raised by one.
 @<Evaluate both sides at the point |bits|, and compare@>=
-L := make([][]int, 6)
-for i := range L {
-	L[i] = append([]int(nil), A[i]...)
-}
-var t [9]int
-for k := 0; k < 9; k++ {
-	if bits&(1<<uint(k)) != 0 {
-		t[k] = 1
-		L[spots[k][0]][spots[k][1]] += 2
+{
+	L := make([][]int, 6)
+	for i := range L {
+		L[i] = append([]int(nil), A[i]...)
 	}
-}
-R := [][]int{{t[0] + 1, t[1], t[2]}, {t[3], t[4] + 1, t[5]},
-	{t[6], t[7], t[8] + 1}}
-want := new(big.Int).Sub(permanent(R), big.NewInt(1))
-want.Mul(want, big.NewInt(16))
-if permanent(L).Cmp(want) != 0 {
-	return false
+	var t [9]int
+	for k := 0; k < 9; k++ {
+		if bits&(1<<uint(k)) != 0 {
+			t[k] = 1
+			L[spots[k][0]][spots[k][1]] += 2
+		}
+	}
+	R := [][]int{{t[0] + 1, t[1], t[2]}, {t[3], t[4] + 1, t[5]},
+		{t[6], t[7], t[8] + 1}}
+	want := new(big.Int).Sub(permanent(R), big.NewInt(1))
+	want.Mul(want, big.NewInt(16))
+	if permanent(L).Cmp(want) != 0 {
+		return false
+	}
 }
 
 @ Answer 518(a) is checked first, and then I ask how much choice there was.
@@ -254,12 +244,14 @@ Searching every $A$ with entries in $\{0,1,-1\}$ is out of the question, but
 the hint points at the symmetric shape above, and there only the two blocks
 are free: $3^4\cdot3^4=6561$ possibilities.
 @<Check the $6\times6$ matrix of answer 518(a)@>=
-fmt.Println("518(a). a 6x6 matrix of 0s and +-1s")
-xa := [2][2]int{{-1, 0}, {1, 0}}
-ya := [2][2]int{{1, 1}, {-1, 1}}
-claim(identityHolds(gadget(xa, ya)),
-	"the answer's A satisfies the identity at all 512 points of {0,1}^9")
-@<Search the symmetric shape for other solutions@>
+{
+	fmt.Println("518(a). a 6x6 matrix of 0s and +-1s")
+	xa := [2][2]int{{-1, 0}, {1, 0}}
+	ya := [2][2]int{{1, 1}, {-1, 1}}
+	claim(identityHolds(gadget(xa, ya)),
+		"the answer's A satisfies the identity at all 512 points of {0,1}^9")
+	@<Search the symmetric shape for other solutions@>
+}
 
 @ @<Search the symmetric shape for other solutions@>=
 found, hasAnswer := 0, false
@@ -350,22 +342,24 @@ its outputs; columns $6i+1$, $6i+3$, $6i+5$ are its inputs and the even ones
 its outputs. Counting the 2s of a freshly built matrix must reproduce all
 six numbers.
 @<Check where the 2s fall, as answer 518(b) says@>=
-fmt.Println("518(b). where the 2s are")
-rng := rand.New(rand.NewPCG(seed, 518))
-bad, tried := 0, 0
-for t := 0; t < reps; t++ {
-	n := 3 + rng.IntN(4)
-	m := 1 + rng.IntN(4)
-	cl := randomProblem(rng, m, n)
-	if cl == nil {
-		continue
+{
+	fmt.Println("518(b). where the 2s are")
+	rng := rand.New(rand.NewPCG(seed, 518))
+	bad, tried := 0, 0
+	for t := 0; t < reps; t++ {
+		n := 3 + rng.IntN(4)
+		m := 1 + rng.IntN(4)
+		cl := randomProblem(rng, m, n)
+		if cl == nil {
+			continue
+		}
+		tried++
+		if !twosAreRight(build(cl, n), len(cl), n) {
+			bad++
+		}
 	}
-	tried++
-	if !twosAreRight(build(cl, n), len(cl), n) {
-		bad++
-	}
+	claim(bad == 0, "%d random problems, %d where a count is wrong", tried, bad)
 }
-claim(bad == 0, "%d random problems, %d where a count is wrong", tried, bad)
 
 @ @<Functions@>=
 func twosAreRight(M [][]int, m, n int) bool {
@@ -524,27 +518,29 @@ for {
 sizes are kept under \.{-max}; the default stops at $6m+n=20$, which is a
 million subsets.
 @<Check that the permanent counts solutions@>=
-fmt.Println("518(c). per M = 2^(4m+n) s")
-rng := rand.New(rand.NewPCG(seed, 5180))
-tried, bad, disagree := 0, 0, 0
-biggest, totalSol := 0, 0
-for t := 0; t < reps; t++ {
-	n := 3 + rng.IntN(3)
-	m := 1 + rng.IntN(3)
-	if 6*m+n > maxN {
-		continue
+{
+	fmt.Println("518(c). per M = 2^(4m+n) s")
+	rng := rand.New(rand.NewPCG(seed, 5180))
+	tried, bad, disagree := 0, 0, 0
+	biggest, totalSol := 0, 0
+	for t := 0; t < reps; t++ {
+		n := 3 + rng.IntN(3)
+		m := 1 + rng.IntN(3)
+		if 6*m+n > maxN {
+			continue
+		}
+		cl := randomProblem(rng, m, n)
+		if cl == nil {
+			continue
+		}
+		@<Compare the permanent with the two counts@>
 	}
-	cl := randomProblem(rng, m, n)
-	if cl == nil {
-		continue
-	}
-	@<Compare the permanent with the two counts@>
+	claim(bad == 0, "%d random problems up to %dx%d, %d where per M differs "+
+		"from 2^(4m+n)s", tried, biggest, biggest, bad)
+	claim(disagree == 0,
+		"the package's enumeration disagrees with brute force %d times", disagree)
+	fmt.Printf("        %d solutions counted in all\n", totalSol)
 }
-claim(bad == 0, "%d random problems up to %dx%d, %d where per M differs "+
-	"from 2^(4m+n)s", tried, biggest, biggest, bad)
-claim(disagree == 0,
-	"the package's enumeration disagrees with brute force %d times", disagree)
-fmt.Printf("        %d solutions counted in all\n", totalSol)
 
 @ @<Compare the permanent with the two counts@>=
 tried++
@@ -581,9 +577,11 @@ single entry in row $v$ and column $6m+v$, so that row holds one 2 instead of
 the two that part (b) promises, and the permanent loses a factor of 2 for
 each such variable.
 @<Check what the construction quietly assumes@>=
-fmt.Println("the hypotheses the construction needs")
-@<Show that a repeated literal breaks it@>
-@<Show that an absent variable breaks it@>
+{
+	fmt.Println("the hypotheses the construction needs")
+	@<Show that a repeated literal breaks it@>
+	@<Show that an absent variable breaks it@>
+}
 
 @ The clauses $\{1\,1\,2,\ \bar1\,2\,3\}$ have three variables, all of them
 present, and the only flaw is the repetition.
@@ -620,14 +618,16 @@ exercise. Ryser's formula would need $2^{46}$ terms, so the permanent itself
 is out of reach here; what can be checked is the shape, the places of the 2s,
 and the number of solutions that part (c) says the permanent must encode.
 @<Build the matrix of the problem (7)@>=
-fmt.Println("the problem (7) of page 188")
-seven := [][]int{{1, 2, -3}, {2, 3, -4}, {3, 4, 1}, {4, -1, 2},
-	{-1, -2, 3}, {-2, -3, 4}, {-3, -4, -1}}
-M := build(seven, 4)
-claim(len(M) == 46, "the matrix is %dx%d, as the figure shows", len(M),
-	len(M))
-claim(twosAreRight(M, 7, 4), "every row and column holds the 2s of part (b)")
-@<Say what the permanent of the example must be@>
+{
+	fmt.Println("the problem (7) of page 188")
+	seven := [][]int{{1, 2, -3}, {2, 3, -4}, {3, 4, 1}, {4, -1, 2},
+		{-1, -2, 3}, {-2, -3, 4}, {-3, -4, -1}}
+	M := build(seven, 4)
+	claim(len(M) == 46, "the matrix is %dx%d, as the figure shows", len(M),
+		len(M))
+	claim(twosAreRight(M, 7, 4), "every row and column holds the 2s of part (b)")
+	@<Say what the permanent of the example must be@>
+}
 
 @ @<Say what the permanent of the example must be@>=
 s := countByBrute(seven, 4)

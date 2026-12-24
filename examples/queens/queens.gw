@@ -36,11 +36,7 @@ import (
 func main() {
 	@<Process the command line@>
 	@<Express the conditions as clauses@>
-	if *count {
-		@<Count all the solutions@>
-	} else {
-		@<Find one solution and draw it@>
-	}
+	if *count @<Count all the solutions@>@/ else @<Find one solution and draw it@>
 }
 
 @<Functions@>
@@ -86,11 +82,13 @@ for p := range x {
 When we find a solution, we print the cost of finding it, in mems, together with a picture.
 
 @<Find one solution and draw it@>=
-st, err := s.Solve(context.Background())
-check(err)
-fmt.Printf("%d queens: %v, %d clauses, %v\n", *n, st, s.NumClauses(), s.Stats())
-if st == sat.Sat {
-	fmt.Print(board(s, x, *n))
+{
+	st, err := s.Solve(context.Background())
+	check(err)
+	fmt.Printf("%d queens: %v, %d clauses, %v\n", *n, st, s.NumClauses(), s.Stats())
+	if st == sat.Sat {
+		fmt.Print(board(s, x, *n))
+	}
 }
 
 @ There's a straightforward way to count the solutions. Whenever we find one, we add a clause
@@ -111,21 +109,23 @@ counting the solutions one by one. When there are millions of them we can't keep
 BDDs, which count them all at once.
 
 @<Count all the solutions@>=
-var total uint64
-solutions := 0
-for {
-	st, err := s.Solve(context.Background())
-	check(err)
-	total += s.Stats().IMems + s.Stats().Mems
-	if st == sat.Unsat {
-		break
+{
+	var total uint64
+	solutions := 0
+	for {
+		st, err := s.Solve(context.Background())
+		check(err)
+		total += s.Stats().IMems + s.Stats().Mems
+		if st == sat.Unsat {
+			break
+		}
+		if solutions++; solutions == 1 {
+			fmt.Print(board(s, x, *n))
+		}
+		@<Add a clause that blocks the solution just found@>
 	}
-	if solutions++; solutions == 1 {
-		fmt.Print(board(s, x, *n))
-	}
-	@<Add a clause that blocks the solution just found@>
+	fmt.Printf("%d queens: %d solutions (%d mems)\n", *n, solutions, total)
 }
-fmt.Printf("%d queens: %d solutions (%d mems)\n", *n, solutions, total)
 
 @ @<Add a clause that blocks the solution just found@>=
 var block []sat.Lit
